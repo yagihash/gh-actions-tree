@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -120,9 +121,15 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 	switch {
 	case rest == "":
 		b, ok := t.read(path.Join(dir, "repo.json"))
+		if ok && !json.Valid(b) {
+			return http.StatusInternalServerError, map[string]string{"message": "fakeapi: " + dir + "/repo.json is not valid JSON"}, true
+		}
 		return http.StatusOK, json.RawMessage(b), ok
 	case strings.HasPrefix(rest, "commits/"):
-		sha, ok := t.resolveCommit(dir, strings.TrimPrefix(rest, "commits/"))
+		sha, ok, err := t.resolveCommit(dir, strings.TrimPrefix(rest, "commits/"))
+		if err != nil {
+			return refsError(err)
+		}
 		return http.StatusOK, map[string]string{"sha": sha}, ok
 	case strings.HasPrefix(rest, "git/ref/tags/"):
 		return t.gitRef(dir, "tags", strings.TrimPrefix(rest, "git/ref/tags/"))
@@ -130,7 +137,11 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 		return t.gitRef(dir, "heads", strings.TrimPrefix(rest, "git/ref/heads/"))
 	case strings.HasPrefix(rest, "git/tags/"):
 		want := strings.TrimPrefix(rest, "git/tags/")
-		for _, a := range t.refs(dir).Annotated {
+		r, err := t.refs(dir)
+		if err != nil {
+			return refsError(err)
+		}
+		for _, a := range r.Annotated {
 			if a.TagSHA == want {
 				return http.StatusOK, gitObject("", "commit", a.Commit), true
 			}
@@ -150,7 +161,10 @@ func gitObject(ref, typ, sha string) map[string]any {
 }
 
 func (t *Transport) gitRef(dir, kind, name string) (int, any, bool) {
-	r := t.refs(dir)
+	r, err := t.refs(dir)
+	if err != nil {
+		return refsError(err)
+	}
 	full := "refs/" + kind + "/" + name
 	if kind == "heads" {
 		sha, ok := r.Heads[name]
@@ -165,21 +179,24 @@ func (t *Transport) gitRef(dir, kind, name string) (int, any, bool) {
 
 // resolveCommit mimics GET /commits/{ref}: a known commit, then a branch, then a
 // tag (GitHub prefers the branch when both exist).
-func (t *Transport) resolveCommit(dir, ref string) (string, bool) {
-	r := t.refs(dir)
+func (t *Transport) resolveCommit(dir, ref string) (string, bool, error) {
+	r, err := t.refs(dir)
+	if err != nil {
+		return "", false, err
+	}
 	if sha, ok := r.Heads[ref]; ok {
-		return sha, true
+		return sha, true, nil
 	}
 	if a, ok := r.Annotated[ref]; ok {
-		return a.Commit, true
+		return a.Commit, true, nil
 	}
 	if sha, ok := r.Tags[ref]; ok {
-		return sha, true
+		return sha, true, nil
 	}
 	if sha40.MatchString(ref) && t.isDir(path.Join(dir, "files", ref)) {
-		return ref, true
+		return ref, true, nil
 	}
-	return "", false
+	return "", false, nil
 }
 
 func (t *Transport) contents(req *http.Request, dir, p string) (int, any, bool) {
@@ -229,12 +246,33 @@ func (t *Transport) contents(req *http.Request, dir, p string) (int, any, bool) 
 	return http.StatusOK, list, true
 }
 
-func (t *Transport) refs(dir string) refs {
+// refsError is the answer for a broken refs.yml: a test-data mistake must not
+// look like a missing ref (404).
+func refsError(err error) (int, any, bool) {
+	return http.StatusInternalServerError, map[string]string{"message": err.Error()}, true
+}
+
+// parseRefs reads a refs.yml strictly: an unknown key is an error.
+func parseRefs(b []byte) (refs, error) {
 	var r refs
-	if b, ok := t.read(path.Join(dir, "refs.yml")); ok {
-		_ = yaml.Unmarshal(b, &r)
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&r); err != nil && err != io.EOF {
+		return refs{}, err
 	}
-	return r
+	return r, nil
+}
+
+func (t *Transport) refs(dir string) (refs, error) {
+	b, ok := t.read(path.Join(dir, "refs.yml"))
+	if !ok {
+		return refs{}, nil
+	}
+	r, err := parseRefs(b)
+	if err != nil {
+		return refs{}, fmt.Errorf("fakeapi: %s/refs.yml: %w", dir, err)
+	}
+	return r, nil
 }
 
 func (t *Transport) read(name string) ([]byte, bool) {
