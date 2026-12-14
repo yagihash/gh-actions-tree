@@ -23,7 +23,8 @@ type Case struct {
 	// Head makes the test put this commit into a temporary git repository.
 	Head *Head `yaml:"head"`
 	// Expect is "json" (output equals expected.json, exit 0), "error" (exit 1,
-	// nothing on stdout) or "usage" (a usage error: exit 2).
+	// nothing on stdout) or "usage" (a usage error: exit 2). Error and usage cases
+	// check stderr with StderrContains; there is no expected_stderr file.
 	Expect string `yaml:"expect"`
 	// StderrContains lists strings stderr must contain (error cases).
 	StderrContains []string `yaml:"stderr_contains"`
