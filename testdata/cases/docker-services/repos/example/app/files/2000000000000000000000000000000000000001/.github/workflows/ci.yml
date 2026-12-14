@@ -1,0 +1,13 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: alpine:3.19
+    services:
+      db:
+        image: postgres:16
+      cache:
+        image: redis@sha256:abababababababababababababababababababababababababababababababab
+    steps:
+      - uses: actions/checkout@v4

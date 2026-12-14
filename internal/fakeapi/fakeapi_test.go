@@ -22,6 +22,7 @@ func fixture() (*Transport, *http.Client) {
 		"repos/o/r/refs.yml": {Data: []byte("tags:\n  v1: " + c1 + "\nheads:\n  main: " + c2 +
 			"\n  release/x: " + c1 + "\nannotated:\n  v2:\n    tag_sha: " + t1 + "\n    commit: " + c2 + "\n")},
 		"repos/o/r/files/" + c1 + "/a/action.yml": {Data: []byte("name: a\n")},
+		"repos/o/limited/rate_limited":            {Data: []byte("")},
 	}
 	lo := fstest.MapFS{
 		"repos/o/r/files/" + c1 + "/a/b.txt":      {Data: []byte("b")},
@@ -76,6 +77,7 @@ func TestRoutes(t *testing.T) {
 		{name: "missing file", url: "/repos/o/r/contents/a/none.yml?ref=" + c1, status: 404},
 		{name: "contents need a commit", url: "/repos/o/r/contents/a/action.yml?ref=main", status: 404},
 		{name: "contents without ref", url: "/repos/o/r/contents/a/action.yml", status: 404},
+		{name: "rate limited repo", url: "/repos/o/limited/commits/main", status: 403, body: `{"message":"API rate limit exceeded"}`},
 		{name: "unknown path", url: "/repos/o/r/issues", status: 404},
 		{name: "not a repos path", url: "/user", status: 404},
 	}

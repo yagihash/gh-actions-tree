@@ -1,0 +1,7 @@
+name: c
+runs:
+  using: composite
+  steps:
+    - uses: example/d2@v1
+    - run: echo hi
+      shell: bash

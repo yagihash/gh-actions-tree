@@ -1,0 +1,2 @@
+args: [--json, --repo, example/app, --ref, v1]
+expect: json

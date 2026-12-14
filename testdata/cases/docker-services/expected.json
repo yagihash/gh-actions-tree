@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "docker_image",
+              "source": "container",
+              "uses": "alpine:3.19",
+              "name": "alpine",
+              "ref": "3.19",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "service",
+              "uses": "redis@sha256:abababababababababababababababababababababababababababababababab",
+              "name": "redis",
+              "ref": "",
+              "digest": "sha256:abababababababababababababababababababababababababababababababab",
+              "pinned": true,
+              "pin": "digest",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "service",
+              "uses": "postgres:16",
+              "name": "postgres",
+              "ref": "16",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@v4",
+              "name": "actions/checkout",
+              "ref": "v4",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

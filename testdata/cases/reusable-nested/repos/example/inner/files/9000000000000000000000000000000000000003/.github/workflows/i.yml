@@ -1,0 +1,7 @@
+name: I
+on: workflow_call
+jobs:
+  leaf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4

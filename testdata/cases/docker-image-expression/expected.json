@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "docker_image",
+              "source": "container",
+              "uses": "alpine:${{ matrix.v }}",
+              "name": "alpine:${{ matrix.v }}",
+              "ref": "",
+              "pinned": false,
+              "pin": "none",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

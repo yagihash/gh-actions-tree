@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "depth"
+  - "example/d1@v1"

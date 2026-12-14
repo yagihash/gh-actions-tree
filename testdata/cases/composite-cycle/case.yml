@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "cycle"
+  - "example/a@v1"

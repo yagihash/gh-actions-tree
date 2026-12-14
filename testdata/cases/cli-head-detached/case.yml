@@ -1,0 +1,5 @@
+args: [--json]
+expect: json
+repo: example/app
+head:
+  commit: 2000000000000000000000000000000000000001

@@ -1,0 +1,9 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/ghost@v1
+      - uses: example/tool@nope
+      - uses: actions/checkout@v4
