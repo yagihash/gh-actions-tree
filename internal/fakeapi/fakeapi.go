@@ -82,6 +82,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, raw := body.([]byte); raw && status == http.StatusOK && wantsRaw(req) {
 		h.Set("Content-Type", "application/vnd.github.raw+json")
 	}
+	if status == http.StatusForbidden {
+		h.Set("X-RateLimit-Remaining", "0")
+		h.Set("X-RateLimit-Reset", "4102444800")
+	}
 	return &http.Response{
 		Status:        http.StatusText(status),
 		StatusCode:    status,

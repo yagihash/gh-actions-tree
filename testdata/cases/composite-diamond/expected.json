@@ -26,7 +26,7 @@
                   "uses": "example/b@v1",
                   "name": "example/b",
                   "ref": "v1",
-                  "commit": "70000000000000000000000000000000000000010",
+                  "commit": "7000000000000000000000000000000000000010",
                   "pinned": false,
                   "pin": "tag",
                   "children": [
@@ -36,7 +36,7 @@
                       "uses": "example/d@v1",
                       "name": "example/d",
                       "ref": "v1",
-                      "commit": "70000000000000000000000000000000000000012",
+                      "commit": "7000000000000000000000000000000000000012",
                       "pinned": false,
                       "pin": "tag",
                       "children": []
@@ -49,7 +49,7 @@
                   "uses": "example/c@v1",
                   "name": "example/c",
                   "ref": "v1",
-                  "commit": "70000000000000000000000000000000000000011",
+                  "commit": "7000000000000000000000000000000000000011",
                   "pinned": false,
                   "pin": "tag",
                   "children": [
@@ -59,7 +59,7 @@
                       "uses": "example/d@v1",
                       "name": "example/d",
                       "ref": "v1",
-                      "commit": "70000000000000000000000000000000000000012",
+                      "commit": "7000000000000000000000000000000000000012",
                       "pinned": false,
                       "pin": "tag",
                       "children": []
