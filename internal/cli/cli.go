@@ -1,0 +1,93 @@
+// Package cli is the command line of gh-actions-tree: flags, which repository and
+// commit to read, and the GitHub client.
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/cli/go-gh/v2/pkg/repository"
+)
+
+// Env is what Run talks to. Tests replace Transport with a fake API.
+type Env struct {
+	Stdout, Stderr io.Writer
+	Dir            string            // directory whose git repository is "local"
+	Version        string            // printed by --version
+	Transport      http.RoundTripper // nil means the real network
+}
+
+// Exit codes.
+const (
+	exitOK       = 0
+	exitFailure  = 1
+	exitUsage    = 2
+	jsonRequired = "--json is required (a tree view comes later)"
+)
+
+// Run runs the command and returns the exit code.
+func Run(args []string, env Env) int {
+	fs := flag.NewFlagSet("gh actions-tree", flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	var (
+		asJSON   = fs.Bool("json", false, "print the dependencies as JSON")
+		repoFlag = fs.String("repo", "", "read `OWNER/NAME` instead of the current repository")
+		refFlag  = fs.String("ref", "", "read this branch, tag or commit instead of the default")
+		version  = fs.Bool("version", false, "print the version")
+		licenses = fs.Bool("licenses", false, "print the licenses of the code in this build")
+	)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	switch {
+	case *version:
+		fmt.Fprintln(env.Stdout, env.Version)
+		return exitOK
+	case *licenses:
+		fmt.Fprintln(env.Stderr, "licenses: not available in this build")
+		return exitFailure
+	case !*asJSON:
+		fmt.Fprintln(env.Stderr, jsonRequired)
+		return exitUsage
+	case fs.NArg() > 0:
+		fmt.Fprintf(env.Stderr, "unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+
+	repo, err := resolveRepo(*repoFlag)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", err)
+		return exitUsage
+	}
+	api, err := newClient(env, repo.Host)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, err)
+		return exitFailure
+	}
+	target, err := resolveTarget(api, env.Dir, repo, *repoFlag != "", *refFlag)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, err)
+		return exitFailure
+	}
+	// Reading the dependencies of the target comes in a later change.
+	fmt.Fprintf(env.Stderr, "cannot read the dependencies of %s at %s yet\n", target.Repo, target.Commit)
+	return exitFailure
+}
+
+func resolveRepo(flagValue string) (repository.Repository, error) {
+	if flagValue != "" {
+		return repository.Parse(flagValue)
+	}
+	return repository.Current()
+}
+
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}

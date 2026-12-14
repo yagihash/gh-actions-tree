@@ -65,11 +65,9 @@ unfollowable-expression-in-uses
 unfollowable-several-failures
 unfollowable-rate-limited
 target-no-workflows-directory
-cli-missing-json
 cli-repo-default-branch
 cli-ref-branch
 cli-ref-tag
 cli-ref-sha
 cli-head-branch
 cli-head-detached
-cli-head-not-on-github

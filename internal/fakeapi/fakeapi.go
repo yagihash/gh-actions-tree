@@ -177,8 +177,8 @@ func (t *Transport) gitRef(dir, kind, name string) (int, any, bool) {
 	return http.StatusOK, gitObject(full, "commit", sha), ok
 }
 
-// resolveCommit mimics GET /commits/{ref}: a known commit, then a branch, then a
-// tag (GitHub prefers the branch when both exist).
+// resolveCommit mimics GET /commits/{ref}: a branch, then an annotated tag, then a
+// tag, then a known commit (GitHub prefers the branch when both exist).
 func (t *Transport) resolveCommit(dir, ref string) (string, bool, error) {
 	r, err := t.refs(dir)
 	if err != nil {
