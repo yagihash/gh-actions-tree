@@ -34,7 +34,7 @@ func TestEveryCaseParses(t *testing.T) {
 				if m["schema_version"] != float64(1) {
 					t.Errorf("schema_version = %v, want 1", m["schema_version"])
 				}
-			case "error":
+			case "error", "usage":
 				if len(c.StderrContains) == 0 {
 					t.Error("an error case needs stderr_contains")
 				}

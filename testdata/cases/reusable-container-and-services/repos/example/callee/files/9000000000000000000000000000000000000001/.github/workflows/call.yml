@@ -1,0 +1,11 @@
+name: C
+on: workflow_call
+jobs:
+  inner:
+    runs-on: ubuntu-latest
+    container: alpine:3.19
+    services:
+      db:
+        image: postgres:16
+    steps:
+      - uses: actions/checkout@v4

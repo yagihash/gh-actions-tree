@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://alpine:3.19",
+              "name": "alpine",
+              "ref": "3.19",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://alpine@sha256:abababababababababababababababababababababababababababababababab # v3.19",
+              "name": "alpine",
+              "ref": "",
+              "version_comment": "v3.19",
+              "digest": "sha256:abababababababababababababababababababababababababababababababab",
+              "pinned": true,
+              "pin": "digest",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://ghcr.io/o/img:1.2@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+              "name": "ghcr.io/o/img",
+              "ref": "1.2",
+              "digest": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+              "pinned": true,
+              "pin": "digest",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://alpine",
+              "name": "alpine",
+              "ref": "",
+              "pinned": false,
+              "pin": "none",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://localhost:5000/img:v1",
+              "name": "localhost:5000/img",
+              "ref": "v1",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

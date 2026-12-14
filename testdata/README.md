@@ -19,6 +19,8 @@ testdata/
       files/<40-hex commit>/   the repository's files at that commit
 ```
 
+A repository that has a file `rate_limited` answers every request with `403 {"message":"API rate limit exceeded"}`.
+
 Directory names under `repos/` are lowercase; the transport lower-cases the
 `owner/repo` of a request, as GitHub does.
 
@@ -36,7 +38,7 @@ the directory name is the SHA.
 | `args` | command line arguments, without the program name (required) |
 | `repo` | value of `GH_REPO` for the run (cases that read the local HEAD) |
 | `head` | `commit` and `branch` to put in a temporary `git init` repository; no `branch` means detached |
-| `expect` | `json` (output equals `expected.json`, exit 0) or `error` (exit 1, nothing on stdout) |
+| `expect` | `json` (output equals `expected.json`, exit 0), `error` (exit 1, nothing on stdout) or `usage` (a usage error, exit 2) |
 | `stderr_contains` | strings stderr must contain (required for `expect: error`) |
 | `max_requests` | the most requests the run may make |
 

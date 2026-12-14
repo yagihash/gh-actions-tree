@@ -1,0 +1,7 @@
+name: c
+runs:
+  using: composite
+  steps:
+    - uses: docker://alpine:3.19
+    - run: echo hi
+      shell: bash

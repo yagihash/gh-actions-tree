@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "dev",
+  "commit": "2000000000000000000000000000000000000002",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@v4",
+              "name": "actions/checkout",
+              "ref": "v4",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

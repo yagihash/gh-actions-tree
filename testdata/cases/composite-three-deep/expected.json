@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/a@v1",
+              "name": "example/a",
+              "ref": "v1",
+              "commit": "7000000000000000000000000000000000000005",
+              "pinned": false,
+              "pin": "tag",
+              "children": [
+                {
+                  "kind": "action",
+                  "source": "step",
+                  "uses": "example/b@v1",
+                  "name": "example/b",
+                  "ref": "v1",
+                  "commit": "7000000000000000000000000000000000000006",
+                  "pinned": false,
+                  "pin": "tag",
+                  "children": [
+                    {
+                      "kind": "action",
+                      "source": "step",
+                      "uses": "example/c@v1",
+                      "name": "example/c",
+                      "ref": "v1",
+                      "commit": "7000000000000000000000000000000000000007",
+                      "pinned": false,
+                      "pin": "tag",
+                      "children": [
+                        {
+                          "kind": "action",
+                          "source": "step",
+                          "uses": "actions/checkout@v4",
+                          "name": "actions/checkout",
+                          "ref": "v4",
+                          "commit": "1000000000000000000000000000000000000001",
+                          "pinned": false,
+                          "pin": "tag",
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

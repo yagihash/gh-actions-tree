@@ -106,6 +106,9 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 		return 0, nil, false
 	}
 	dir := path.Join("repos", strings.ToLower(parts[1]), strings.ToLower(parts[2]))
+	if _, ok := t.read(path.Join(dir, "rate_limited")); ok {
+		return http.StatusForbidden, map[string]string{"message": "API rate limit exceeded"}, true
+	}
 	rest := ""
 	if len(parts) == 4 {
 		rest = parts[3]

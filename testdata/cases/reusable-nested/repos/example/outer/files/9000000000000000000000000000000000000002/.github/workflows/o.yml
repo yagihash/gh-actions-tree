@@ -1,0 +1,5 @@
+name: O
+on: workflow_call
+jobs:
+  mid:
+    uses: example/inner/.github/workflows/i.yml@v1

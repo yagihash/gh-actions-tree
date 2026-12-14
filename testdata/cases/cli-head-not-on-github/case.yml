@@ -1,0 +1,9 @@
+args: [--json]
+expect: error
+stderr_contains:
+  - "push"
+  - "2000000000000000000000000000000000000009"
+repo: example/app
+head:
+  commit: 2000000000000000000000000000000000000009
+  branch: main

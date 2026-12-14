@@ -1,0 +1,8 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: "alpine:${{ matrix.v }}"
+    steps:
+      - run: echo hi

@@ -1,0 +1,10 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/o/img:1.2@sha256:abababababababababababababababababababababababababababababababab
+      options: --user 1
+    steps:
+      - run: echo hi

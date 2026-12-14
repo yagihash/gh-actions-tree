@@ -22,7 +22,8 @@ type Case struct {
 	Repo string `yaml:"repo"`
 	// Head makes the test put this commit into a temporary git repository.
 	Head *Head `yaml:"head"`
-	// Expect is "json" (expected.json, exit 0) or "error" (expected_stderr.txt, exit 1).
+	// Expect is "json" (output equals expected.json, exit 0), "error" (exit 1,
+	// nothing on stdout) or "usage" (a usage error: exit 2).
 	Expect string `yaml:"expect"`
 	// StderrContains lists strings stderr must contain (error cases).
 	StderrContains []string `yaml:"stderr_contains"`
@@ -76,8 +77,8 @@ func loadCase(dir string) (Case, error) {
 		return Case{}, err
 	}
 	c.Name, c.Dir = filepath.Base(dir), dir
-	if c.Expect != "json" && c.Expect != "error" {
-		return Case{}, fmt.Errorf("expect must be json or error, got %q", c.Expect)
+	if c.Expect != "json" && c.Expect != "error" && c.Expect != "usage" {
+		return Case{}, fmt.Errorf("expect must be json, error or usage, got %q", c.Expect)
 	}
 	if len(c.Args) == 0 {
 		return Case{}, fmt.Errorf("args is empty")

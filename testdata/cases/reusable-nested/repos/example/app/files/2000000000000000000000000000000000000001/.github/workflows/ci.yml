@@ -1,0 +1,5 @@
+name: CI
+on: push
+jobs:
+  call:
+    uses: example/outer/.github/workflows/o.yml@v1
