@@ -2,14 +2,14 @@ package fakeapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 const testdata = "../../testdata"
@@ -46,37 +46,9 @@ func TestEveryCaseParses(t *testing.T) {
 				}
 			}
 			// Every commit named in a case must be a full SHA, or its files are never served.
-			filepath.WalkDir(filepath.Join(c.Dir, "repos"), func(p string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return nil
-				}
-				rel, _ := filepath.Rel(c.Dir, p)
-				if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) == 5 && parts[3] == "files" && !sha40.MatchString(parts[4]) {
-					t.Errorf("%s: %q is not a 40-hex commit", rel, parts[4])
-				}
-				if d.Name() == "refs.yml" {
-					b, _ := os.ReadFile(p)
-					var r refs
-					if err := yaml.Unmarshal(b, &r); err != nil {
-						t.Errorf("%s: %v", rel, err)
-					}
-					all := []string{}
-					for _, m := range []map[string]string{r.Tags, r.Heads} {
-						for _, v := range m {
-							all = append(all, v)
-						}
-					}
-					for _, a := range r.Annotated {
-						all = append(all, a.TagSHA, a.Commit)
-					}
-					for _, v := range all {
-						if !sha40.MatchString(v) {
-							t.Errorf("%s: %q is not 40-hex", rel, v)
-						}
-					}
-				}
-				return nil
-			})
+			for _, e := range checkRepos(filepath.Join(c.Dir, "repos")) {
+				t.Error(e)
+			}
 			// The repository a case reads must be served.
 			for i, a := range c.Args {
 				if a == "--repo" && i+1 < len(c.Args) {
@@ -91,6 +63,108 @@ func TestEveryCaseParses(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSharedReposAreValid(t *testing.T) {
+	for _, e := range checkRepos(filepath.Join(testdata, "shared", "repos")) {
+		t.Error(e)
+	}
+}
+
+// checkRepos checks a repos/ tree: every files/<commit> directory and every
+// commit in refs.yml is 40 lowercase hex, and refs.yml and repo.json parse
+// strictly. A missing tree is fine; any other error is reported.
+func checkRepos(root string) []error {
+	var errs []error
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && p == root {
+				return nil
+			}
+			errs = append(errs, err)
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) == 4 && parts[2] == "files" && !sha40.MatchString(parts[3]) {
+			errs = append(errs, fmt.Errorf("%s: %q is not a 40-hex commit", rel, parts[3]))
+		}
+		if d.IsDir() || len(parts) != 3 {
+			return nil
+		}
+		switch d.Name() {
+		case "refs.yml":
+			b, err := os.ReadFile(p)
+			if err != nil {
+				errs = append(errs, err)
+				return nil
+			}
+			r, err := parseRefs(b)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+				return nil
+			}
+			all := []string{}
+			for _, m := range []map[string]string{r.Tags, r.Heads} {
+				for _, v := range m {
+					all = append(all, v)
+				}
+			}
+			for _, a := range r.Annotated {
+				all = append(all, a.TagSHA, a.Commit)
+			}
+			for _, v := range all {
+				if !sha40.MatchString(v) {
+					errs = append(errs, fmt.Errorf("%s: %q is not 40-hex", rel, v))
+				}
+			}
+		case "repo.json":
+			b, err := os.ReadFile(p)
+			if err != nil {
+				errs = append(errs, err)
+				return nil
+			}
+			var m map[string]any
+			if err := json.Unmarshal(b, &m); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return errs
+}
+
+func TestCheckReposReportsBadData(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("o/r/files/abc123/action.yml", "x")
+	write("o/r/refs.yml", "tags:\n  v1: abc\n")
+	write("o/s/refs.yml", "tagz: {}\n")
+	write("o/s/repo.json", "{")
+	got := checkRepos(root)
+	for _, want := range []string{`"abc123" is not a 40-hex commit`, `"abc" is not 40-hex`, "tagz", "o/s/repo.json"} {
+		found := false
+		for _, e := range got {
+			found = found || strings.Contains(e.Error(), want)
+		}
+		if !found {
+			t.Errorf("no error mentions %q; got %v", want, got)
+		}
+	}
+	if errs := checkRepos(filepath.Join(root, "missing")); len(errs) != 0 {
+		t.Errorf("a missing tree should be fine, got %v", errs)
 	}
 }
 

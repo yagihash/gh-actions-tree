@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -149,5 +150,31 @@ func TestRecordsRequestsAndIsRepeatable(t *testing.T) {
 	}
 	if got := tr.Requests(); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests = %v, want %v", got, want)
+	}
+}
+
+func TestMalformedRefsIsReportedNotNotFound(t *testing.T) {
+	for name, files := range map[string]fstest.MapFS{
+		"bad yaml":    {"repos/o/r/refs.yml": {Data: []byte("tags: [")}},
+		"unknown key": {"repos/o/r/refs.yml": {Data: []byte("tagz:\n  v1: x\n")}},
+		"bad repo":    {"repos/o/r/repo.json": {Data: []byte("{")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &http.Client{Transport: New(files)}
+			for _, u := range []string{"commits/v1", "git/ref/tags/v1", "git/ref/heads/main", ""} {
+				resp, err := c.Get("https://api.github.com/repos/o/r/" + u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if (name == "bad repo") != (u == "") {
+					continue
+				}
+				if resp.StatusCode != 500 || !strings.Contains(string(b), "fakeapi:") {
+					t.Errorf("%q: status %d body %s, want 500 with a parse error", u, resp.StatusCode, b)
+				}
+			}
+		})
 	}
 }
