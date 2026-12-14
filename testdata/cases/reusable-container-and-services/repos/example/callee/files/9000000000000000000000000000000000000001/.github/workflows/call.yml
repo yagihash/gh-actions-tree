@@ -6,6 +6,6 @@ jobs:
     container: alpine:3.19
     services:
       db:
-        image: postgres:16
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     steps:
       - uses: actions/checkout@v4
