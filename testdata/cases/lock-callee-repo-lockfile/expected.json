@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "call",
+          "dependencies": [
+            {
+              "kind": "reusable_workflow",
+              "source": "job",
+              "uses": "example/callee/.github/workflows/call.yml@v1",
+              "name": "example/callee/.github/workflows/call.yml",
+              "ref": "v1",
+              "commit": "9000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": [],
+              "jobs": [
+                {
+                  "id": "inner",
+                  "dependencies": [
+                    {
+                      "kind": "action",
+                      "source": "step",
+                      "uses": "actions/checkout@v4",
+                      "name": "actions/checkout",
+                      "ref": "v4",
+                      "commit": "1000000000000000000000000000000000000001",
+                      "locked_ref": "v4",
+                      "pinned": true,
+                      "pin": "lockfile",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

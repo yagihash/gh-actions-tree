@@ -1,0 +1,6 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "example/tool@v1"
+  - "tag"
+  - "branch"
