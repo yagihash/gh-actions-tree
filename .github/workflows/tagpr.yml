@@ -12,12 +12,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # リリース PR を作る・更新する。マージされたら、タグと GitHub Release を作る。
-  # CHANGELOG.md は、tagpr がリリース PR の中で更新する（.tagpr の changelog = true）。
+  # Creates and updates the release pull request; once it merges, creates the tag and the GitHub Release.
+  # tagpr updates CHANGELOG.md in the release pull request (changelog = true in .tagpr).
   #
-  # トークンは ghmint で発行する（.github/ghmint/tagpr.rego、ghmint の既定の App）。GITHUB_TOKEN は使わない。
-  #   - GITHUB_TOKEN で作った・更新したリリース PR の CI は承認待ちで止まる。App のトークンなら、そのまま走る（cage/gate は ci-ok を見る）。
-  #   - ポリシーは、main の tagpr.yml が main で動いたとき（push、workflow_dispatch）だけ発行する。
+  # The token comes from ghmint (.github/ghmint/tagpr.rego, ghmint's default App), not GITHUB_TOKEN:
+  #   - CI on a release pull request pushed with GITHUB_TOKEN waits for approval; with the App's token it runs (cage/gate reads ci-ok).
+  #   - The policy issues it only to main's tagpr.yml running on main (push, workflow_dispatch).
   tagpr:
     runs-on: ubuntu-latest
     timeout-minutes: 10
