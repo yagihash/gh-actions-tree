@@ -56,11 +56,11 @@ func Parse(s string) (Image, error) {
 	if s == "" {
 		return Image{}, &Error{Input: s, Reason: ReasonEmpty}
 	}
+	if strings.Contains(s, "${{") {
+		return Image{Raw: output.Clean(s), Dynamic: true}, nil
+	}
 	if strings.ContainsAny(s, " \t\r\n") || output.Clean(s) != s {
 		return Image{}, &Error{Input: output.Clean(s), Reason: ReasonBadCharacter}
-	}
-	if strings.Contains(s, "${{") {
-		return Image{Raw: s, Dynamic: true}, nil
 	}
 	rest, digest := s, ""
 	if i := strings.LastIndex(rest, "@"); i >= 0 {

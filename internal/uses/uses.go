@@ -111,10 +111,10 @@ func Parse(s string) (Uses, error) {
 			return Uses{}, &Error{Input: clean, Docker: err.(*dockerref.Error)}
 		}
 		return Uses{Kind: Docker, Image: img}, nil
-	case strings.ContainsAny(s, " \t\r\n") || clean != s:
-		return Uses{}, &Error{Input: clean, Reason: ReasonBadCharacter}
 	case strings.Contains(s, "${{"):
 		return Uses{}, &Error{Input: clean, Reason: ReasonExpression}
+	case strings.ContainsAny(s, " \t\r\n") || clean != s:
+		return Uses{}, &Error{Input: clean, Reason: ReasonBadCharacter}
 	case strings.HasPrefix(s, "./") || strings.HasPrefix(s, "$/") || s == "." || s == "$":
 		return parseLocal(s)
 	}
