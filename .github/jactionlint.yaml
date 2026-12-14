@@ -1,0 +1,3 @@
+# 既存の指摘は .github/jactionlint-baseline.json に記録している（jactionlint --baseline-write で出力）。
+# 記録しているのは auto-merge.yml の pull_request_target（dangerous-triggers）だけ。PR のコードは checkout も実行もしない。
+baseline: auto
