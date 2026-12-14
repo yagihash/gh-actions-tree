@@ -1,0 +1,83 @@
+# Test data
+
+`internal/fakeapi` is an `http.RoundTripper` that serves the GitHub REST API from
+this directory. It is injected into go-gh, so tests never reach the network, and it
+records every request.
+
+## Layout
+
+```
+testdata/
+  pending.txt                  cases that are still expected to fail, one name per line
+  shared/repos/...             fake repositories every case can use (actions/checkout, ...)
+  cases/<case>/
+    case.yml                   what to run and what to expect
+    expected.json              the exact JSON output (expect: json)
+    repos/<owner>/<repo>/      fake repositories of this case (overlaid on shared/)
+      repo.json                {"default_branch": "main"}
+      refs.yml                 tags:, heads:, annotated:
+      files/<40-hex commit>/   the repository's files at that commit
+```
+
+Directory names under `repos/` are lowercase; the transport lower-cases the
+`owner/repo` of a request, as GitHub does.
+
+A case's `repos/` is a layer over `shared/repos/`. The first layer that has a file
+wins (a case's `refs.yml` replaces the shared one as a whole); a directory listing is
+the union of both. Every case reads the target `example/app` through
+`--repo example/app`; its default branch `main` is commit
+`2000000000000000000000000000000000000001`. Commits are patterned (`1000...01`), and
+the directory name is the SHA.
+
+### `case.yml`
+
+| Key | Meaning |
+|---|---|
+| `args` | command line arguments, without the program name (required) |
+| `repo` | value of `GH_REPO` for the run (cases that read the local HEAD) |
+| `head` | `commit` and `branch` to put in a temporary `git init` repository; no `branch` means detached |
+| `expect` | `json` (output equals `expected.json`, exit 0) or `error` (exit 1, nothing on stdout) |
+| `stderr_contains` | strings stderr must contain (required for `expect: error`) |
+| `max_requests` | the most requests the run may make |
+
+Unknown keys are errors.
+
+### `refs.yml`
+
+```yaml
+tags:      {v1: <commit>}
+heads:     {main: <commit>, release/v1: <commit>}
+annotated: {v2: {tag_sha: <sha>, commit: <commit>}}   # an annotated tag (also served as a tag)
+```
+
+## Served paths
+
+| Request | Answer |
+|---|---|
+| `GET /repos/o/r` | `repo.json` |
+| `GET /repos/o/r/commits/{ref}` | `{"sha": ...}` for a branch, an annotated or lightweight tag, or a commit that has files (a branch wins over a tag, as on GitHub) |
+| `GET /repos/o/r/git/ref/tags/{name}`, `.../heads/{name}` | the ref object (`type: tag` for an annotated tag) |
+| `GET /repos/o/r/git/tags/{tag_sha}` | the annotated tag object, pointing at a commit |
+| `GET /repos/o/r/contents/{path}?ref={commit}` | the file (raw with `Accept: application/vnd.github.raw`, else JSON with base64 content) or a directory listing |
+
+Anything else is `404 {"message":"Not Found"}`. `contents` is served only for a full
+commit SHA that has a `files/<sha>` directory, so a tool that reads at a moving ref
+fails its test.
+
+## Expected JSON
+
+`expected.json` follows the agreed output format: `schema_version`, `repository`, `ref`,
+`commit`, `workflows[]` (`path`, `jobs[]` with `id` and `dependencies[]`). A dependency
+has `kind`, `source`, `uses` (as written, including a trailing comment), `name`, `ref`,
+`version_comment`/`commit`/`locked_ref`/`digest` (only when set), `pinned`, `pin`,
+`children` and, for reusable workflows, `jobs`. Local nodes have `ref: ""` and no `commit`.
+
+An ambiguous name (both a tag and a branch) is an error whenever the repository being
+read has an `actions.lock`, even if the lockfile has an entry; without a lockfile it is
+a tag. A control character cannot appear in a comment test case, because the YAML
+parser rejects it before the comment is read; stripping is a unit test.
+
+## pending.txt
+
+Lists every case that the program does not pass yet. A task that makes a case pass
+removes its line; the last task deletes the file.

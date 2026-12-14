@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/outer@v1",
+              "name": "example/outer",
+              "ref": "v1",
+              "commit": "7000000000000000000000000000000000000003",
+              "locked_ref": "v1",
+              "pinned": true,
+              "pin": "lockfile",
+              "children": [
+                {
+                  "kind": "action",
+                  "source": "step",
+                  "uses": "example/inner@v1",
+                  "name": "example/inner",
+                  "ref": "v1",
+                  "commit": "7000000000000000000000000000000000000002",
+                  "locked_ref": "v1",
+                  "pinned": true,
+                  "pin": "lockfile",
+                  "children": [
+                    {
+                      "kind": "action",
+                      "source": "step",
+                      "uses": "actions/checkout@v4",
+                      "name": "actions/checkout",
+                      "ref": "v4",
+                      "commit": "1000000000000000000000000000000000000001",
+                      "locked_ref": "v4",
+                      "pinned": true,
+                      "pin": "lockfile",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

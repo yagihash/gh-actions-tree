@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/mono/sub/dir@v1",
+              "name": "example/mono/sub/dir",
+              "ref": "v1",
+              "commit": "8000000000000000000000000000000000000001",
+              "locked_ref": "v1",
+              "pinned": true,
+              "pin": "lockfile",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

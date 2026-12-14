@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "call",
+          "dependencies": [
+            {
+              "kind": "local_reusable_workflow",
+              "source": "job",
+              "uses": "./.github/workflows/reuse.yml",
+              "name": "./.github/workflows/reuse.yml",
+              "ref": "",
+              "pinned": true,
+              "pin": "local",
+              "children": [],
+              "jobs": [
+                {
+                  "id": "inner",
+                  "dependencies": [
+                    {
+                      "kind": "action",
+                      "source": "step",
+                      "uses": "actions/checkout@v4",
+                      "name": "actions/checkout",
+                      "ref": "v4",
+                      "commit": "1000000000000000000000000000000000000001",
+                      "pinned": false,
+                      "pin": "tag",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": ".github/workflows/reuse.yml",
+      "jobs": [
+        {
+          "id": "inner",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@v4",
+              "name": "actions/checkout",
+              "ref": "v4",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

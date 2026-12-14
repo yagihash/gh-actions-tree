@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/tool@refs/tags/v1",
+              "name": "example/tool",
+              "ref": "refs/tags/v1",
+              "commit": "6000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/tool@refs/heads/dev",
+              "name": "example/tool",
+              "ref": "refs/heads/dev",
+              "commit": "6000000000000000000000000000000000000003",
+              "pinned": false,
+              "pin": "branch",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

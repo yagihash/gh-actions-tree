@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "local_action",
+              "source": "step",
+              "uses": "./.github/actions/outer",
+              "name": "./.github/actions/outer",
+              "ref": "",
+              "pinned": true,
+              "pin": "local",
+              "children": [
+                {
+                  "kind": "local_action",
+                  "source": "step",
+                  "uses": "./.github/actions/inner",
+                  "name": "./.github/actions/inner",
+                  "ref": "",
+                  "pinned": true,
+                  "pin": "local",
+                  "children": [
+                    {
+                      "kind": "action",
+                      "source": "step",
+                      "uses": "actions/checkout@v4",
+                      "name": "actions/checkout",
+                      "ref": "v4",
+                      "commit": "1000000000000000000000000000000000000001",
+                      "pinned": false,
+                      "pin": "tag",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

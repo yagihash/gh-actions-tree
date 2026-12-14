@@ -1,0 +1,8 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@1000000000000000000000000000000000000001 # needed for X
+      - uses: actions/checkout@1000000000000000000000000000000000000001 # 1.2
