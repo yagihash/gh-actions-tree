@@ -1,8 +1,10 @@
 package workflow
 
 import (
+	"fmt"
 	"sort"
 
+	"github.com/yagihash/gh-actions-tree/internal/output"
 	"gopkg.in/yaml.v3"
 )
 
@@ -38,7 +40,7 @@ func ParseWorkflow(data []byte) (*Workflow, error) {
 	}
 	w := &Workflow{}
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
-		j, err := parseJob(jobs.Content[i].Value, deref(jobs.Content[i+1]))
+		j, err := parseJob(output.Clean(jobs.Content[i].Value), deref(jobs.Content[i+1]))
 		if err != nil {
 			return nil, err
 		}
@@ -71,11 +73,12 @@ func parseJob(id string, n *yaml.Node) (*Job, error) {
 			return nil, structure(v, "services must be a mapping")
 		}
 		for i := 0; i+1 < len(v.Content); i += 2 {
-			img, err := imageOf(deref(v.Content[i+1]), "service "+v.Content[i].Value)
+			id := output.Clean(v.Content[i].Value)
+			img, err := imageOf(deref(v.Content[i+1]), fmt.Sprintf("service %q", id))
 			if err != nil {
 				return nil, err
 			}
-			j.Services = append(j.Services, Service{ID: v.Content[i].Value, Image: img})
+			j.Services = append(j.Services, Service{ID: id, Image: img})
 		}
 		sort.SliceStable(j.Services, func(a, b int) bool { return j.Services[a].ID < j.Services[b].ID })
 	}
