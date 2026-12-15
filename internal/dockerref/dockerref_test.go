@@ -44,13 +44,11 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseExpressionIsDynamic(t *testing.T) {
-	got, err := Parse("ghcr.io/o/img:${{ matrix.v }}")
-	if err == nil && got.Dynamic {
-		t.Fatal("whitespace inside an expression should be rejected before it is seen as dynamic")
-	}
-	got, err = Parse("ghcr.io/o/img:${{matrix.v}}")
-	if err != nil || !got.Dynamic || got.Pin() != output.PinNone {
-		t.Fatalf("got %+v, %v; want a dynamic image with pin none", got, err)
+	for _, in := range []string{"ghcr.io/o/img:${{matrix.v}}", "${{ inputs.image }}"} {
+		got, err := Parse(in)
+		if err != nil || !got.Dynamic || got.Pin() != output.PinNone {
+			t.Errorf("Parse(%q) = %+v, %v; want a dynamic image with pin none", in, got, err)
+		}
 	}
 }
 

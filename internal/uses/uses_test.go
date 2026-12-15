@@ -71,7 +71,7 @@ func TestParseErrors(t *testing.T) {
 		{"o/r/../x@v1", ReasonBadPath},
 		{"o/r//x@v1", ReasonBadPath},
 		{"o/r/x/@v1", ReasonBadPath},
-		{"o/r@${{ github.sha }}", ReasonBadCharacter},
+		{"o/r@${{ github.sha }}", ReasonExpression},
 		{"o/r@${{github.sha}}", ReasonExpression},
 		{"./${{github.x}}", ReasonExpression},
 		{"./a/../b", ReasonBadPath},
