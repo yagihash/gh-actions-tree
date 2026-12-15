@@ -127,14 +127,15 @@ func checkKey(k string) error {
 	return nil
 }
 
-// Key is the lockfile key of a remote dependency: the uses string with the owner and
-// repository case-folded (the ref stays case-sensitive).
+// Key is the lockfile key of a remote dependency, as gh actions-lock writes it: the
+// repository and the ref, without any sub path, so actions/cache/restore@v4 and
+// actions/cache/save@v4 share the key actions/cache@v4. The owner and repository are
+// case-folded; the ref stays case-sensitive.
+//
+// A file key that carries a sub path is accepted by Parse but can never match a
+// lookup, so it is ignored: it cannot make a dependency look pinned.
 func Key(u uses.Uses) string {
-	k := strings.ToLower(u.Owner) + "/" + strings.ToLower(u.Repo)
-	if u.Path != "" {
-		k += "/" + u.Path
-	}
-	return k + "@" + u.Ref
+	return strings.ToLower(u.Owner) + "/" + strings.ToLower(u.Repo) + "@" + u.Ref
 }
 
 // Lookup finds the entry that pins u when it is written in the workflow at path

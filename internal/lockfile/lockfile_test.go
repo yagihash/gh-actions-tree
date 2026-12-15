@@ -19,7 +19,7 @@ workflows:
   .github/workflows/ci.yml:
     - actions/checkout@v3.1.0
     - actions/checkout@v3
-    - o/r/sub/dir@main
+    - o/r@main
     - o/shapin@` + c1 + `
     - o/comp@v1
   .github/workflows/empty.yml: []
@@ -34,7 +34,7 @@ dependencies:
     commit: sha1-` + c1 + `
     owner_id: 1
     repo_id: 2
-  o/r/sub/dir@main:
+  o/r@main:
     ref: main
     commit: sha1-` + c2 + `
     owner_id: 1
@@ -89,6 +89,9 @@ func TestLookup(t *testing.T) {
 		{"stale: no guessing", ci, "actions/checkout@v3.1", "", ""},
 		{"sha key returns the tag", ci, "o/shapin@" + c1, "v4.1.0", c1},
 		{"subdirectory", ci, "o/r/sub/dir@main", "main", c2},
+		{"another subdirectory, same entry", ci, "o/r/other@main", "main", c2},
+		{"repository root, same entry", ci, "o/r@main", "main", c2},
+		{"sub path does not widen the ref", ci, "o/r/sub/dir@v1", "", ""},
 		{"entry exists but workflow does not list it", ci, "o/orphan@v1", "", ""},
 		{"other workflow", ".github/workflows/empty.yml", "actions/checkout@v3", "", ""},
 		{"unknown workflow", ".github/workflows/x.yml", "actions/checkout@v3", "", ""},
@@ -114,6 +117,9 @@ func TestLookupChild(t *testing.T) {
 	}
 	if e, ok := l.LookupChild(parent, use(t, "o/child@v2")); !ok || e.Commit != c1 {
 		t.Errorf("child = %+v, %v", e, ok)
+	}
+	if e, ok := l.LookupChild(parent, use(t, "o/child/sub/dir@v2")); !ok || e.Commit != c1 {
+		t.Errorf("sub path child = %+v, %v", e, ok)
 	}
 	if _, ok := l.LookupChild(parent, use(t, "o/orphan@v1")); ok {
 		t.Error("a dependency that is not in the parent's uses must not match")
@@ -159,6 +165,17 @@ func TestParseErrors(t *testing.T) {
 		if !errors.As(err, &e) || e.Reason != tt.reason {
 			t.Errorf("%s: error = %v, want reason %q", tt.name, err, tt.reason)
 		}
+	}
+}
+
+func TestKeyWithSubPathIsIgnored(t *testing.T) {
+	src := "version: v0.0.3\nworkflows:\n  a.yml:\n    - o/r/sub@v1\ndependencies:\n  o/r/sub@v1:\n    ref: v1\n    commit: sha1-" + c1 + "\n"
+	l, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.Lookup("a.yml", use(t, "o/r/sub@v1")); ok {
+		t.Error("a key with a sub path is not what gh actions-lock writes and must not match")
 	}
 }
 

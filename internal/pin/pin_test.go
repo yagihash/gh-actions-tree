@@ -36,7 +36,7 @@ workflows:
     - o/r@` + c1 + `
     - o/r@gone
     - o/r@v3.1.0
-    - o/r/sub@v1
+    - o/p@v1
   .github/workflows/other.yml: []
 dependencies:
   o/r@v1: {ref: v1, commit: 'sha1-` + cL + `', owner_id: 1, repo_id: 2}
@@ -45,7 +45,7 @@ dependencies:
   o/r@` + c1 + `: {ref: v1, commit: 'sha1-` + c1 + `', owner_id: 1, repo_id: 2}
   o/r@gone: {ref: gone, commit: 'sha1-` + cL + `', owner_id: 1, repo_id: 2}
   o/r@v3.1.0: {ref: v3.1.0, commit: 'sha1-` + cL + `', owner_id: 1, repo_id: 2}
-  o/r/sub@v1: {ref: v1, commit: 'sha1-` + cL + `', owner_id: 1, repo_id: 2, uses: [o/r@main]}
+  o/p@v1: {ref: v1, commit: 'sha1-` + cL + `', owner_id: 1, repo_id: 2, uses: [o/r@main]}
 `
 
 func TestDecide(t *testing.T) {
@@ -55,7 +55,7 @@ func TestDecide(t *testing.T) {
 	}
 	ci := Lock{File: lf, Workflow: ".github/workflows/ci.yml"}
 	other := Lock{File: lf, Workflow: ".github/workflows/other.yml"}
-	parent, _ := lf.Lookup(ci.Workflow, mustParse(t, "o/r/sub@v1"))
+	parent, _ := lf.Lookup(ci.Workflow, mustParse(t, "o/p/sub@v1"))
 	child := Lock{File: lf, Workflow: ci.Workflow, Parent: &parent}
 
 	tests := []struct {
