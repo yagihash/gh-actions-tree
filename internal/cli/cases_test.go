@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,37 @@ import (
 )
 
 const testdata = "../../testdata"
+
+var update = flag.Bool("update", false, "rewrite the expected.*.txt tree goldens")
+
+// treeArgs is args without --json, plus extra flags.
+func treeArgs(args []string, extra ...string) []string {
+	var out []string
+	for _, a := range args {
+		if a != "--json" {
+			out = append(out, a)
+		}
+	}
+	return append(out, extra...)
+}
+
+// checkGolden compares got with the golden file, or rewrites it with -update.
+func checkGolden(t *testing.T, path, got string) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run with -update)", err)
+	}
+	if string(want) != got {
+		t.Errorf("%s differs:\n%s", filepath.Base(path), got)
+	}
+}
 
 // gitRepo makes a real git repository whose HEAD is the given commit (the ref
 // files are written directly, so the commit object need not exist).
@@ -65,9 +97,21 @@ func TestCases(t *testing.T) {
 			if c.MaxRequests > 0 && len(ft.Requests()) > c.MaxRequests {
 				t.Errorf("%d requests, want at most %d", len(ft.Requests()), c.MaxRequests)
 			}
-			if c.Expect != "json" {
+			if c.Expect == "usage" {
 				if stdout.Len() != 0 {
 					t.Errorf("stdout = %q, want empty", &stdout)
+				}
+				return
+			}
+			if c.Expect == "error" {
+				if stdout.Len() != 0 {
+					t.Errorf("stdout = %q, want empty", &stdout)
+				}
+				// The tree view fails the same way.
+				var o, e bytes.Buffer
+				code := Run(treeArgs(c.Args), Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
+				if code != 1 || o.Len() != 0 {
+					t.Errorf("tree view: exit = %d, stdout = %q, want exit 1 and no stdout", code, &o)
 				}
 				return
 			}
@@ -86,6 +130,61 @@ func TestCases(t *testing.T) {
 			if again.String() != stdout.String() {
 				t.Errorf("a second run printed different output:\n%s", &again)
 			}
+
+			for _, g := range []struct {
+				file  string
+				extra []string
+			}{{"expected.tree.txt", nil}, {"expected.unpinned.txt", []string{"--unpinned"}}} {
+				var o, e bytes.Buffer
+				args := treeArgs(c.Args, g.extra...)
+				env := Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)}
+				if code := Run(args, env); code != 0 {
+					t.Fatalf("%v: exit = %d\n%s", args, code, &e)
+				}
+				checkGolden(t, filepath.Join(c.Dir, g.file), o.String())
+				var o2 bytes.Buffer
+				env.Stdout, env.Transport = &o2, fakeapi.New(c.Layers(testdata)...)
+				Run(args, env)
+				if o2.String() != o.String() {
+					t.Errorf("%v: a second run printed different output", args)
+				}
+			}
+		})
+	}
+}
+
+// TestStyledGoldens checks a few cases with colors and with ASCII characters.
+func TestStyledGoldens(t *testing.T) {
+	for _, g := range []struct {
+		name, file string
+		env        Env
+	}{
+		{"pin-mixed-case-owner", "expected.tree.color.txt", Env{Color: true}},
+		{"reusable-nested", "expected.tree.color.txt", Env{Color: true}},
+		{"lock-branch", "expected.tree.color.txt", Env{Color: true}},
+		{"reusable-nested", "expected.tree.ascii.txt", Env{ASCII: true}},
+		{"composite-three-deep", "expected.tree.ascii.txt", Env{ASCII: true}},
+	} {
+		t.Run(g.name+"/"+g.file, func(t *testing.T) {
+			cases, err := fakeapi.LoadCases(testdata)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range cases {
+				if c.Name != g.name {
+					continue
+				}
+				var o, e bytes.Buffer
+				env := g.env
+				env.Stdout, env.Stderr, env.Dir, env.Version = &o, &e, t.TempDir(), "test"
+				env.Transport = fakeapi.New(c.Layers(testdata)...)
+				if code := Run(treeArgs(c.Args), env); code != 0 {
+					t.Fatalf("exit = %d\n%s", code, &e)
+				}
+				checkGolden(t, filepath.Join(c.Dir, g.file), o.String())
+				return
+			}
+			t.Fatalf("no case %s", g.name)
 		})
 	}
 }
@@ -96,9 +195,9 @@ func run(t *testing.T, args ...string) (int, string, string) {
 	return code, o.String(), e.String()
 }
 
-func TestWithoutJSONIsAUsageError(t *testing.T) {
-	code, out, errOut := run(t)
-	if code != 2 || out != "" || !strings.Contains(errOut, "--json is required (a tree view comes later)") {
+func TestUnpinnedWithJSONIsAUsageError(t *testing.T) {
+	code, out, errOut := run(t, "--json", "--unpinned")
+	if code != 2 || out != "" || !strings.Contains(errOut, "--unpinned cannot be used with --json") {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
 }

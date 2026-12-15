@@ -1,0 +1,8 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        ├── ! docker://alpine:3.19  [tag]
+        ├── docker://alpine@sha256:abababababababababababababababababababababababababababababababab # v3.19  [digest]
+        ├── docker://ghcr.io/o/img:1.2@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd  [digest]
+        ├── ! docker://alpine  [none]
+        └── ! docker://localhost:5000/img:v1  [tag]

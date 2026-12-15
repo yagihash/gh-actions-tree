@@ -1,0 +1,9 @@
+example/app @ main (2000000)
+├── .github/workflows/ci.yml
+│   └── job call
+│       └── ./.github/workflows/reuse.yml  [local]
+│           └── job inner
+│               └── ! actions/checkout@v4  [tag]
+└── .github/workflows/reuse.yml
+    └── job inner
+        └── ! actions/checkout@v4  [tag]

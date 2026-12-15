@@ -12,6 +12,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yagihash/gh-actions-tree/internal/licenses"
 	"github.com/yagihash/gh-actions-tree/internal/output"
+	"github.com/yagihash/gh-actions-tree/internal/tree"
 	"github.com/yagihash/gh-actions-tree/internal/walk"
 )
 
@@ -26,10 +27,9 @@ type Env struct {
 
 // Exit codes.
 const (
-	exitOK       = 0
-	exitFailure  = 1
-	exitUsage    = 2
-	jsonRequired = "--json is required (a tree view comes later)"
+	exitOK      = 0
+	exitFailure = 1
+	exitUsage   = 2
 )
 
 // Run runs the command and returns the exit code.
@@ -37,7 +37,8 @@ func Run(args []string, env Env) int {
 	fs := flag.NewFlagSet("gh actions-tree", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	var (
-		asJSON       = fs.Bool("json", false, "print the dependencies as JSON")
+		asJSON       = fs.Bool("json", false, "print the dependencies as JSON instead of a tree")
+		unpinned     = fs.Bool("unpinned", false, "show only the unpinned dependencies and the paths to them")
 		repoFlag     = fs.String("repo", "", "read `OWNER/NAME` instead of the current repository")
 		refFlag      = fs.String("ref", "", "read this branch, tag or commit instead of the default")
 		version      = fs.Bool("version", false, "print the version")
@@ -61,8 +62,8 @@ func Run(args []string, env Env) int {
 		}
 		fmt.Fprint(env.Stdout, text)
 		return exitOK
-	case !*asJSON:
-		fmt.Fprintln(env.Stderr, jsonRequired)
+	case *asJSON && *unpinned:
+		fmt.Fprintln(env.Stderr, "--unpinned cannot be used with --json")
 		return exitUsage
 	case fs.NArg() > 0:
 		fmt.Fprintf(env.Stderr, "unexpected argument %q\n", fs.Arg(0))
@@ -96,7 +97,20 @@ func Run(args []string, env Env) int {
 		}
 		return exitFailure
 	}
-	if err := output.Encode(env.Stdout, output.Sanitize(res.Document)); err != nil {
+	doc := output.Sanitize(res.Document)
+	if !*asJSON {
+		opts := tree.Options{ASCII: env.ASCII, Color: env.Color}
+		if *unpinned {
+			doc = tree.Prune(doc)
+			opts.Empty = "no unpinned dependencies"
+		}
+		if err := tree.Render(env.Stdout, doc, opts); err != nil {
+			fmt.Fprintln(env.Stderr, err)
+			return exitFailure
+		}
+		return exitOK
+	}
+	if err := output.Encode(env.Stdout, doc); err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}

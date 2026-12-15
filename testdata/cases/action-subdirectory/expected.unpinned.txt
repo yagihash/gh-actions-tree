@@ -1,0 +1,4 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── ! example/mono/sub/dir@v1  [tag]

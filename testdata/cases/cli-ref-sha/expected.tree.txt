@@ -1,0 +1,4 @@
+example/app @ 2000000000000000000000000000000000000002 (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── ! actions/checkout@v4  [tag]

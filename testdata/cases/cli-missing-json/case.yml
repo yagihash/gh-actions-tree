@@ -1,4 +1,0 @@
-args: [--repo, example/app]
-expect: usage
-stderr_contains:
-  - "--json is required"

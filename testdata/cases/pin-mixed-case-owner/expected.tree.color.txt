@@ -1,0 +1,4 @@
+[1mexample/app @ main (2000000)[0m
+[2m└── [0m[1m.github/workflows/ci.yml[0m
+[2m    └── [0m[36mjob build[0m
+[2m        └── [0m[1;31m![0m[31m Actions/Checkout@v4  [tag][0m
