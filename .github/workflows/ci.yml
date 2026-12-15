@@ -36,6 +36,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           token: ${{ github.token }}
+          # A file matches a filter when it matches one of its patterns and none of the ones that start with '!'.
+          predicate-quantifier: some-with-excludes
           filters: |
             # Only what ghalint / jactionlint check (and their settings). Other files under .github/ (CODEOWNERS, release.yml, ...) do not trigger them.
             workflows:
@@ -58,10 +60,11 @@ jobs:
               - 'go.sum'
               - 'testdata/**'
               - '.github/workflows/ci.yml'
-            # Only what scripts/build-release-archives.sh builds and checks: all the Go code (what is linked decides the licenses), the module files,
+            # Only what scripts/build-release-archives.sh builds and checks: the Go code that is linked (not the tests; what is linked decides the licenses), the module files,
             # LICENSE, the script itself and the workflows that run it.
             release:
               - '**/*.go'
+              - '!**/*_test.go'
               - 'go.mod'
               - 'go.sum'
               - 'LICENSE'
