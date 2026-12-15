@@ -118,12 +118,17 @@ func TestCases(t *testing.T) {
 				}
 				return
 			}
-			b, _ := os.ReadFile(filepath.Join(c.Dir, "expected.json"))
+			b, err := os.ReadFile(filepath.Join(c.Dir, "expected.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
 			var got, exp any
 			if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 				t.Fatalf("stdout is not JSON: %v", err)
 			}
-			json.Unmarshal(b, &exp)
+			if err := json.Unmarshal(b, &exp); err != nil {
+				t.Fatalf("expected.json: %v", err)
+			}
 			if !reflect.DeepEqual(got, exp) {
 				t.Errorf("output differs from expected.json:\n%s", &stdout)
 			}
@@ -185,6 +190,12 @@ func TestStyledGoldens(t *testing.T) {
 					t.Fatalf("exit = %d\n%s", code, &e)
 				}
 				checkGolden(t, filepath.Join(c.Dir, g.file), o.String())
+				var o2 bytes.Buffer
+				env.Stdout, env.Transport = &o2, fakeapi.New(c.Layers(testdata)...)
+				Run(treeArgs(c.Args), env)
+				if o2.String() != o.String() {
+					t.Error("a second run printed different output")
+				}
 				return
 			}
 			t.Fatalf("no case %s", g.name)

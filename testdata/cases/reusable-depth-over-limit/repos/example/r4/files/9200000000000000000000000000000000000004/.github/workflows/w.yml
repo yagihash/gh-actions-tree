@@ -1,0 +1,5 @@
+name: W
+on: workflow_call
+jobs:
+  next:
+    uses: example/r5/.github/workflows/w.yml@v1

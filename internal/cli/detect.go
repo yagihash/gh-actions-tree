@@ -10,7 +10,9 @@ import (
 // Detect reports, for the real standard output, whether to paint the tree with
 // colors and whether to draw it with ASCII characters. go-gh's term package
 // decides on color as gh does (terminal, NO_COLOR, TERM=dumb, CLICOLOR) and
-// turns on virtual terminal processing on Windows.
+// turns on virtual terminal processing on Windows. Color therefore reads the real
+// environment through term.FromEnv(); getenv is used only for the ASCII choice, so
+// that tests can fake the locale.
 func Detect(getenv func(string) string) (color, ascii bool) {
 	return term.FromEnv().IsColorEnabled(), asciiFor(getenv, runtime.GOOS)
 }

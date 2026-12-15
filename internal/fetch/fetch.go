@@ -33,6 +33,7 @@ func (m *Memo[K, V]) Do(k K, fn func() V) V {
 	e := &entry[V]{done: make(chan struct{})}
 	m.m[k] = e
 	m.mu.Unlock()
+	// If fn panics, the panic goes to this caller; waiters get the zero value.
 	defer close(e.done)
 	e.val = fn()
 	return e.val

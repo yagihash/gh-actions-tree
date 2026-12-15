@@ -18,10 +18,18 @@ type Options struct {
 	// Color paints the output with the 8 basic ANSI colors. Removing the escape
 	// sequences gives the same text as without it.
 	Color bool
-	// Empty is the line printed when there are no workflows; the default is
-	// "(no workflows)".
-	Empty string
+	// Empty is the line printed when there are no workflows.
+	Empty EmptyMessage
 }
+
+// EmptyMessage is the line printed when there are no workflows to show. The zero
+// value is NoWorkflows.
+type EmptyMessage string
+
+const (
+	NoWorkflows         EmptyMessage = "(no workflows)"
+	NoUnpinnedWorkflows EmptyMessage = "no unpinned dependencies"
+)
 
 // painter wraps text in ANSI escape sequences, or leaves it alone when off.
 type painter bool
@@ -62,17 +70,17 @@ func Render(w io.Writer, d output.Document, o Options) error {
 		g = asciiGlyphs
 	}
 	var b strings.Builder
-	commit := d.Commit
+	commit := []rune(d.Commit)
 	if len(commit) > 7 {
 		commit = commit[:7]
 	}
-	b.WriteString(p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, commit)) + "\n")
+	b.WriteString(p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, string(commit))) + "\n")
 	if len(d.Workflows) == 0 {
 		empty := o.Empty
 		if empty == "" {
-			empty = "(no workflows)"
+			empty = NoWorkflows
 		}
-		b.WriteString(empty + "\n")
+		b.WriteString(string(empty) + "\n")
 	}
 	var roots []node
 	for _, wf := range d.Workflows {
@@ -121,11 +129,12 @@ func depNode(d output.Dependency, p painter) node {
 	} else {
 		text = p.paint("1;31", "!") + p.red(" "+d.Uses+"  "+label)
 	}
-	var kids []node
+	n := node{text: text}
 	for _, c := range d.Children {
-		kids = append(kids, depNode(c, p))
+		n.children = append(n.children, depNode(c, p))
 	}
-	return node{text, append(kids, jobNodes(d.Jobs, p)...)}
+	n.children = append(n.children, jobNodes(d.Jobs, p)...)
+	return n
 }
 
 // Prune keeps the unpinned dependencies and the workflows, jobs and pinned

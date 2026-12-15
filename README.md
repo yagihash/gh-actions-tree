@@ -141,19 +141,19 @@ Every release asset (the raw binaries, the `.tar.gz` archives and the checksums 
 
 ```sh
 # Build provenance: built by this repository's release workflow
-gh attestation verify gh-actions-tree_<tag>_<os>-<arch> \
+gh attestation verify gh-actions-tree_<tag>_<os>-<arch>[.exe] \
   --repo yagihash/gh-actions-tree \
   --signer-workflow yagihash/gh-actions-tree/.github/workflows/tagpr.yml
 
 # Release attestation: the release and the asset are what was published
 gh release verify <tag> --repo yagihash/gh-actions-tree
-gh release verify-asset <tag> gh-actions-tree_<tag>_<os>-<arch> --repo yagihash/gh-actions-tree
+gh release verify-asset <tag> gh-actions-tree_<tag>_<os>-<arch>[.exe] --repo yagihash/gh-actions-tree
 
-# Checksums
+# Checksums (on macOS: shasum -a 256 -c)
 sha256sum -c gh-actions-tree_<tag>_checksums.txt
 ```
 
-Each release has, for linux/386, amd64, arm64, arm, darwin/amd64, arm64 and windows/386, amd64, arm64, a raw binary (which `gh extension install` downloads) and a `.tar.gz` with the binary, `LICENSE` and `THIRD_PARTY_LICENSES`.
+Each release has, for linux/386, amd64, arm64, arm, darwin/amd64, arm64 and windows/386, amd64, arm64, a raw binary (named with a `.exe` suffix on Windows, which `gh extension install` downloads) and a `.tar.gz` with the binary, `LICENSE` and `THIRD_PARTY_LICENSES`.
 
 ## License
 

@@ -120,7 +120,7 @@ func Run(args []string, env Env) int {
 		opts := tree.Options{ASCII: env.ASCII, Color: env.Color}
 		if *unpinned {
 			doc = tree.Prune(doc)
-			opts.Empty = "no unpinned dependencies"
+			opts.Empty = tree.NoUnpinnedWorkflows
 		}
 		if err := tree.Render(env.Stdout, doc, opts); err != nil {
 			fmt.Fprintln(env.Stderr, err)

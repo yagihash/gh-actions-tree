@@ -125,9 +125,8 @@ func checkRepos(root string) []error {
 				errs = append(errs, err)
 				return nil
 			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+			if !validRepoJSON(b) {
+				errs = append(errs, fmt.Errorf("%s: not valid JSON", rel))
 			}
 		}
 		return nil
@@ -153,8 +152,15 @@ func TestCheckReposReportsBadData(t *testing.T) {
 	write("o/r/refs.yml", "tags:\n  v1: abc\n")
 	write("o/s/refs.yml", "tagz: {}\n")
 	write("o/s/repo.json", "{")
+	write("o/t/refs.yml", "tags: {}\n---\nheads: {}\n")
+	write("o/u/repo.json", "[1]")
 	got := checkRepos(root)
-	for _, want := range []string{`"abc123" is not a 40-hex commit`, `"abc" is not 40-hex`, "tagz", "o/s/repo.json"} {
+	for _, e := range got {
+		if strings.Contains(e.Error(), "o/u/repo.json") {
+			t.Errorf("any valid JSON is a valid repo.json, got %v", e)
+		}
+	}
+	for _, want := range []string{`"abc123" is not a 40-hex commit`, `"abc" is not 40-hex`, "tagz", "o/s/repo.json", "o/t/refs.yml"} {
 		found := false
 		for _, e := range got {
 			found = found || strings.Contains(e.Error(), want)
