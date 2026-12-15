@@ -77,7 +77,12 @@ func (w *Walker) Walk(repo, ref, commit string) Result {
 type scope struct {
 	repo, commit string
 	lock         pin.Lock
+	remote       bool      // inside a followed remote action: ./ is the caller's workspace and cannot be read
+	stack        []fileKey // the action files being followed, outermost first
 }
+
+// maxDepth is how many actions may be nested, as GitHub limits it.
+const maxDepth = 10
 
 func (w *Walker) problem(where, format string, args ...any) {
 	w.probs = append(w.probs, where+": "+output.Clean(fmt.Sprintf(format, args...)))
@@ -112,7 +117,7 @@ func (w *Walker) workflow(repo, commit, p string, lock *lockfile.Lockfile) outpu
 		w.problem(p, "%v", err)
 		return out
 	}
-	sc := scope{repo, commit, pin.Lock{File: lock, Workflow: p}}
+	sc := scope{repo: repo, commit: commit, lock: pin.Lock{File: lock, Workflow: p}}
 	for _, j := range wf.Jobs {
 		out.Jobs = append(out.Jobs, output.Job{ID: j.ID, Dependencies: w.job(p+", job "+j.ID, sc, j)})
 	}
@@ -158,7 +163,12 @@ func (w *Walker) use(where string, sc scope, u *workflow.Use, src output.Source)
 		return w.image(where, &workflow.Image{Written: u.Written, VersionComment: u.VersionComment, Image: u.Uses.Image}, src)
 	case uses.Local:
 		name := strings.Fields(u.Written)[0]
-		return output.Dependency{Kind: output.KindLocalAction, Source: src, Uses: u.Written, Name: name, Pin: output.PinLocal}, true
+		dep := output.Dependency{Kind: output.KindLocalAction, Source: src, Uses: u.Written, Name: name, Pin: output.PinLocal}
+		if u.Uses.Root == uses.Workspace && sc.remote {
+			return dep, true // the caller's workspace
+		}
+		dep.Children = w.follow(where, sc, sc.repo, sc.commit, u.Uses.Path, u.Written)
+		return dep, true
 	}
 	r := u.Uses
 	d, err := pin.Decide(w.res, sc.lock, r)
@@ -180,7 +190,68 @@ func (w *Walker) use(where string, sc scope, u *workflow.Use, src output.Source)
 	if d.Pin == output.PinSHA {
 		dep.VersionComment = u.VersionComment
 	}
+	entry, _ := sc.lock.Entry(r) // empty when nothing locks it: its children stay unlocked
+	child := scope{repo: r.Owner + "/" + r.Repo, commit: d.Commit, remote: true, stack: sc.stack,
+		lock: pin.Lock{File: sc.lock.File, Workflow: sc.lock.Workflow, Parent: &entry}}
+	if sc.lock.File == nil {
+		child.lock = pin.Lock{}
+	}
+	dep.Children = w.follow(where, child, child.repo, d.Commit, r.Path, u.Written)
 	return dep, true
+}
+
+// follow reads the action in dir of repo at commit and returns what it uses.
+func (w *Walker) follow(where string, sc scope, repo, commit, dir, written string) []output.Dependency {
+	var data []byte
+	var p string
+	for _, name := range []string{"action.yml", "action.yaml"} {
+		p = path.Join(dir, name)
+		var ok bool
+		if data, ok = w.fetch(repo, commit, p); ok {
+			break
+		}
+		data = nil
+	}
+	if data == nil {
+		w.problem(where, "%s: no action.yml or action.yaml in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
+		return nil
+	}
+	k := fileKey{strings.ToLower(repo), commit, p}
+	for _, f := range sc.stack {
+		if f == k {
+			w.problem(where, "%s: cycle: %s uses itself again", written, f.repo+"/"+f.path)
+			return nil
+		}
+	}
+	if len(sc.stack) >= maxDepth {
+		w.problem(where, "%s: depth limit of %d exceeded (actions nested too deep)", written, maxDepth)
+		return nil
+	}
+	a, err := workflow.ParseAction(data)
+	if err != nil {
+		w.problem(where, "%s: %s: %v", written, p, err)
+		return nil
+	}
+	sc.stack = append(sc.stack[:len(sc.stack):len(sc.stack)], k)
+	var kids []output.Dependency
+	switch a.Using {
+	case "composite":
+		for i, s := range a.Steps {
+			if s.Uses == nil {
+				continue
+			}
+			if d, ok := w.use(fmt.Sprintf("%s -> %s step %d", where, written, i+1), sc, s.Uses, output.SourceStep); ok {
+				kids = append(kids, d)
+			}
+		}
+	case "docker":
+		if a.Image != nil {
+			if d, ok := w.image(where+" -> "+written, a.Image, output.SourceRunsImage); ok {
+				kids = append(kids, d)
+			}
+		}
+	}
+	return kids
 }
 
 // image turns an image reference into a dependency node.

@@ -31,6 +31,9 @@ func (l Lock) find(u uses.Uses) (lockfile.Entry, bool) {
 	return l.File.Lookup(l.Workflow, u)
 }
 
+// Entry is the lockfile entry that locks u in this place, if any.
+func (l Lock) Entry(u uses.Uses) (lockfile.Entry, bool) { return l.find(u) }
+
 // Decision is the pin of one dependency.
 type Decision struct {
 	Pin       output.Pin
