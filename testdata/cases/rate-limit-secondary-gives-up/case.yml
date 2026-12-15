@@ -1,0 +1,6 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "GitHub API error (not a problem of the dependencies)"
+  - "secondary rate limit"
+requests: 9

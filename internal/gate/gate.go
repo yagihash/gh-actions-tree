@@ -5,11 +5,25 @@ package gate
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/cli/go-gh/v2/pkg/api"
 )
 
 // MaxInFlight is how many requests may be in flight at once.
 const MaxInFlight = 8
+
+const (
+	// MaxRetries is how many times a request refused by a secondary rate limit is sent again.
+	MaxRetries = 3
+	// MaxWait is the longest pause for one refusal, whatever Retry-After says.
+	MaxWait = 60 * time.Second
+)
 
 // ErrStopped is returned by Get after Stop: the run has already failed, so the request is not sent.
 var ErrStopped = errors.New("request not sent: the run has already failed")
@@ -24,13 +38,36 @@ type Gate struct {
 	c       Getter
 	sem     chan struct{}
 	stopped atomic.Bool
+	sleep   func(time.Duration)
+
+	mu     sync.Mutex
+	resume time.Time // no request is sent before this time
 }
 
 // New returns a Gate that sends its requests through c.
-func New(c Getter) *Gate { return &Gate{c: c, sem: make(chan struct{}, MaxInFlight)} }
+func New(c Getter) *Gate {
+	return &Gate{c: c, sem: make(chan struct{}, MaxInFlight), sleep: time.Sleep}
+}
 
-// Get sends the request when there is room for it.
+// Get sends the request when there is room for it. A secondary rate limit (429, or 403
+// with Retry-After) pauses every request for Retry-After (at most MaxWait) and the
+// request is sent again, up to MaxRetries times. An exhausted primary limit fails at
+// once, with the time it resets added to the error. Other failures are returned as they are.
 func (g *Gate) Get(path string, out any) error {
+	for attempt := 0; ; attempt++ {
+		if d := g.pending(); d > 0 {
+			g.sleep(d)
+		}
+		err := g.send(path, out)
+		wait, secondary := secondaryLimit(err)
+		if !secondary || attempt == MaxRetries {
+			return withReset(err)
+		}
+		g.pause(wait)
+	}
+}
+
+func (g *Gate) send(path string, out any) error {
 	if g.stopped.Load() {
 		return ErrStopped
 	}
@@ -40,6 +77,53 @@ func (g *Gate) Get(path string, out any) error {
 		return ErrStopped
 	}
 	return g.c.Get(path, out)
+}
+
+func (g *Gate) pending() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Until(g.resume)
+}
+
+func (g *Gate) pause(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if t := time.Now().Add(d); t.After(g.resume) {
+		g.resume = t
+	}
+}
+
+// secondaryLimit says whether err is a refusal that a pause cures, and for how long.
+func secondaryLimit(err error) (time.Duration, bool) {
+	var he *api.HTTPError
+	if !errors.As(err, &he) || (he.StatusCode != http.StatusTooManyRequests && he.StatusCode != http.StatusForbidden) {
+		return 0, false
+	}
+	after := he.Headers.Get("Retry-After")
+	if after == "" {
+		if he.StatusCode == http.StatusTooManyRequests && he.Headers.Get("X-RateLimit-Remaining") != "0" {
+			return MaxWait, true
+		}
+		return 0, false
+	}
+	secs, err := strconv.Atoi(after)
+	if err != nil || secs < 0 {
+		return MaxWait, true
+	}
+	return min(time.Duration(secs)*time.Second, MaxWait), true
+}
+
+// withReset adds the time an exhausted primary limit resets to its error.
+func withReset(err error) error {
+	var he *api.HTTPError
+	if !errors.As(err, &he) || he.Headers.Get("X-RateLimit-Remaining") != "0" || he.Headers.Get("Retry-After") != "" {
+		return err
+	}
+	reset, perr := strconv.ParseInt(he.Headers.Get("X-RateLimit-Reset"), 10, 64)
+	if perr != nil {
+		return err
+	}
+	return fmt.Errorf("%w (rate limit resets at %s)", err, time.Unix(reset, 0).UTC().Format(time.RFC3339))
 }
 
 // Stop makes every later Get fail with ErrStopped. Requests already sent are not cancelled.

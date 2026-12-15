@@ -19,8 +19,10 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"math/rand"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -31,14 +33,50 @@ var sha40 = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type Request struct {
 	Method string
 	Path   string // path and query, for example /repos/o/r/contents/a.yml?ref=...
+	// Throttled is set when the fake refused the request with a 429; sending it again is not a repeat.
+	Throttled bool
 }
 
 // Transport serves the fake API and records every request.
 type Transport struct {
 	layers []fs.FS
 
-	mu       sync.Mutex
-	requests []Request
+	mu        sync.Mutex
+	requests  []Request
+	rng       *rand.Rand    // set by Delays
+	maxDelay  time.Duration // set by Delays
+	throttled map[string]bool
+}
+
+// Delays makes every response late by a random time of up to max, drawn from seed.
+// Requests sent together then finish in an order that depends on the seed, not on
+// the order they were sent.
+func (t *Transport) Delays(seed int64, max time.Duration) *Transport {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.rng, t.maxDelay = rand.New(rand.NewSource(seed)), max
+	return t
+}
+
+func (t *Transport) delay() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.rng == nil || t.maxDelay <= 0 {
+		return 0
+	}
+	return time.Duration(t.rng.Int63n(int64(t.maxDelay)))
+}
+
+// firstRequest reports whether this is the first request to dir.
+func (t *Transport) firstRequest(dir string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.throttled == nil {
+		t.throttled = map[string]bool{}
+	}
+	first := !t.throttled[dir]
+	t.throttled[dir] = true
+	return first
 }
 
 // New returns a Transport that reads from the layers, highest priority first.
@@ -59,6 +97,9 @@ func (t *Transport) Repeated() []Request {
 	seen := map[Request]int{}
 	var out []Request
 	for _, r := range t.requests {
+		if r.Throttled {
+			continue
+		}
 		seen[r]++
 		if seen[r] == 2 {
 			out = append(out, r)
@@ -79,14 +120,21 @@ type refs struct {
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.mu.Lock()
-	t.requests = append(t.requests, Request{req.Method, req.URL.RequestURI()})
+	t.requests = append(t.requests, Request{Method: req.Method, Path: req.URL.RequestURI()})
+	n := len(t.requests) - 1
 	t.mu.Unlock()
 
+	time.Sleep(t.delay())
 	status, body := http.StatusNotFound, any(map[string]string{"message": "Not Found"})
 	if req.Method == http.MethodGet {
 		if s, b, ok := t.route(req); ok {
 			status, body = s, b
 		}
+	}
+	if status == http.StatusTooManyRequests {
+		t.mu.Lock()
+		t.requests[n].Throttled = true
+		t.mu.Unlock()
 	}
 	var data []byte
 	switch b := body.(type) {
@@ -98,6 +146,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	h := http.Header{"Content-Type": {"application/json; charset=utf-8"}}
 	if _, raw := body.([]byte); raw && status == http.StatusOK && wantsRaw(req) {
 		h.Set("Content-Type", "application/vnd.github.raw+json")
+	}
+	if status == http.StatusTooManyRequests {
+		h.Set("Retry-After", "0")
 	}
 	if status == http.StatusForbidden {
 		h.Set("X-RateLimit-Remaining", "0")
@@ -129,6 +180,12 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 	dir := path.Join("repos", strings.ToLower(parts[1]), strings.ToLower(parts[2]))
 	if _, ok := t.read(path.Join(dir, "rate_limited")); ok {
 		return http.StatusForbidden, map[string]string{"message": "API rate limit exceeded"}, true
+	}
+	if _, ok := t.read(path.Join(dir, "throttle_always")); ok {
+		return http.StatusTooManyRequests, map[string]string{"message": "You have exceeded a secondary rate limit"}, true
+	}
+	if _, ok := t.read(path.Join(dir, "throttle_once")); ok && t.firstRequest(dir) {
+		return http.StatusTooManyRequests, map[string]string{"message": "You have exceeded a secondary rate limit"}, true
 	}
 	rest := ""
 	if len(parts) == 4 {
