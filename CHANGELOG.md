@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.3.0](https://github.com/yagihash/gh-actions-tree/compare/v0.2.0...v0.3.0) - 2026-12-15
+
+### Features
+- feat: walk dependencies in parallel (8 in flight) by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/31
+- feat: wait out secondary rate limits, test any response order by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/32
+- feat: show a progress line on stderr while reading from GitHub by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/33
+### Other changes
+- test: exact request counts in the fake API by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/28
+- refactor: one shared per-run fetch layer by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/30
+
 ## [v0.2.0](https://github.com/yagihash/gh-actions-tree/compare/v0.1.0...v0.2.0) - 2026-12-15
 
 ### Features
