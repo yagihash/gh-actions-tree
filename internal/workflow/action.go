@@ -1,6 +1,10 @@
 package workflow
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/yagihash/gh-actions-tree/internal/output"
+)
 
 // Action is a parsed action.yml.
 type Action struct {
@@ -27,7 +31,7 @@ func ParseAction(data []byte) (*Action, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Action{Using: sc.Value}
+	a := &Action{Using: output.Clean(sc.Value)}
 	switch {
 	case a.Using == "composite":
 		a.Steps, err = steps(get(runs, "steps"))

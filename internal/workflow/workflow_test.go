@@ -180,3 +180,18 @@ func TestParseActionErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestControlCharactersInIDsAreRemoved(t *testing.T) {
+	_, err := ParseWorkflow([]byte("jobs:\n  a:\n    services: {\"x\\e[2Jy\": [1]}\n"))
+	if err == nil || strings.Contains(err.Error(), "\x1b") {
+		t.Fatalf("error = %q, want one without control characters", err)
+	}
+	w, err := ParseWorkflow([]byte("jobs:\n  \"j\\e[2J\":\n    services: {\"s\\e[2J\": x}\n"))
+	if err != nil || w.Jobs[0].ID != "j[2J" || w.Jobs[0].Services[0].ID != "s[2J" {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+	a, err := ParseAction([]byte("runs:\n  using: \"no\\e[2Jde\"\n"))
+	if err != nil || a.Using != "no[2Jde" {
+		t.Fatalf("using = %+v, %v", a, err)
+	}
+}
