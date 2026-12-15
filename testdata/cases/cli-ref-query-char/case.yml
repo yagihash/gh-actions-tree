@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app, --ref, "main?x#y"]
+expect: error
+stderr_contains:
+  - "not found"
+requests: 1

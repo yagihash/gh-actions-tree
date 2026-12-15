@@ -1,0 +1,8 @@
+args: [--json]
+expect: json
+repo: example/app
+remote: other/repo
+head:
+  commit: 2000000000000000000000000000000000000009
+  branch: feature
+requests: 7

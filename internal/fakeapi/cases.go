@@ -18,8 +18,10 @@ type Case struct {
 
 	// Args are the command line arguments, without the program name.
 	Args []string `yaml:"args"`
-	// Repo is the value of GH_REPO for the run (cases that read the local HEAD).
+	// Repo is the value of GH_REPO for the run.
 	Repo string `yaml:"repo"`
+	// Remote is OWNER/NAME of the local repository's GitHub remote (cases that read the local HEAD).
+	Remote string `yaml:"remote"`
 	// Head makes the test put this commit into a temporary git repository.
 	Head *Head `yaml:"head"`
 	// Expect is "json" (output equals expected.json, exit 0), "error" (exit 1,

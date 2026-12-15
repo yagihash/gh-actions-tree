@@ -213,6 +213,24 @@ func Clean(s string) string {
 	}, s)
 }
 
+// cleanError is an error whose message has been cleaned; it still unwraps to the original.
+type cleanError struct {
+	msg string
+	err error
+}
+
+func (e cleanError) Error() string { return e.msg }
+func (e cleanError) Unwrap() error { return e.err }
+
+// CleanError returns err with the unsafe characters removed from its message. It
+// is for an error built from text that comes from outside, where the error is made.
+func CleanError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return cleanError{Clean(err.Error()), err}
+}
+
 // text makes one line of text safe: unsafe characters are removed, newline and
 // tab become a space.
 func text(s string) string {

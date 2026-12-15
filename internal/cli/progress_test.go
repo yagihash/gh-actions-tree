@@ -48,7 +48,7 @@ func TestProgressLeavesNothing(t *testing.T) {
 			run := func(progress bool) (int, string, string) {
 				var o, e bytes.Buffer
 				tick := make(chan time.Time) // never fires: only the first frame is drawn
-				code := Run(c.Args, Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test",
+				code := Run(c.Args, Env{Stdout: &o, Stderr: &e, Dir: dir, Remote: c.Remote, Version: "test",
 					Transport: fakeapi.New(c.Layers(testdata)...), Progress: progress, Tick: tick})
 				return code, o.String(), e.String()
 			}

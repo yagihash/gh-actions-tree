@@ -2,8 +2,11 @@ package walk
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/cli/go-gh/v2/pkg/api"
 )
 
 // listing answers the workflows directory with the given entries and nothing else.
@@ -14,7 +17,7 @@ func (l listing) Get(path string, out any) error {
 		b, _ := json.Marshal(l)
 		return json.Unmarshal(b, out)
 	}
-	return nil
+	return &api.HTTPError{StatusCode: http.StatusNotFound}
 }
 
 func TestControlCharactersInWorkflowNamesNeverReachProblems(t *testing.T) {
@@ -25,5 +28,67 @@ func TestControlCharactersInWorkflowNamesNeverReachProblems(t *testing.T) {
 	}
 	if strings.ContainsAny(res.Problems[0], "\x1b\x07") || !strings.Contains(res.Problems[0], "control character") {
 		t.Errorf("problem = %q", res.Problems[0])
+	}
+}
+
+// files answers contents requests: a path maps to a JSON body, or to an error.
+type files map[string]any
+
+func (f files) Get(path string, out any) error {
+	p := strings.TrimPrefix(path, "repos/o/r/contents/")
+	p, _, _ = strings.Cut(p, "?")
+	v, ok := f[p]
+	if !ok {
+		return &api.HTTPError{StatusCode: http.StatusNotFound}
+	}
+	if err, isErr := v.(error); isErr {
+		return err
+	}
+	b, _ := json.Marshal(v)
+	return json.Unmarshal(b, out)
+}
+
+func walkOf(f files) Result {
+	return New(f).Walk("o/r", "main", strings.Repeat("a", 40))
+}
+
+func TestUnreadablePathsAreProblemsNotFatal(t *testing.T) {
+	dir := []map[string]string{{"type": "dir", "path": "x"}}
+	tests := []struct {
+		name string
+		f    files
+		want string
+	}{
+		{"workflows is a file", files{".github/workflows": map[string]string{"type": "file"}}, ".github/workflows: not a directory"},
+		{"lockfile is a directory", files{".github/workflows/actions.lock": dir}, "the lockfile is not a regular file"},
+		{"workflow over 1 MB", files{
+			".github/workflows":       []map[string]string{{"type": "file", "path": ".github/workflows/a.yml"}},
+			".github/workflows/a.yml": map[string]string{"type": "file", "encoding": "none"},
+		}, "workflow file too large to read (over 1 MB)"},
+		{"called workflow is a directory", files{
+			".github/workflows":       []map[string]string{{"type": "file", "path": ".github/workflows/a.yml"}},
+			".github/workflows/a.yml": map[string]string{"type": "file", "encoding": "base64", "content": "am9iczoKICBjOgogICAgdXNlczogLi8uZ2l0aHViL3dvcmtmbG93cy9iLnltbA=="},
+			".github/workflows/b.yml": dir,
+		}, "not a regular file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := walkOf(tt.f)
+			if res.Err != nil || len(res.Problems) == 0 || !strings.Contains(strings.Join(res.Problems, "\n"), tt.want) {
+				t.Errorf("err = %v, problems = %q; want a problem with %q", res.Err, res.Problems, tt.want)
+			}
+		})
+	}
+}
+
+func TestActionFetchFailureIsNotAlsoAMissingAction(t *testing.T) {
+	wf := "am9iczoKICBjOgogICAgc3RlcHM6CiAgICAgIC0gdXNlczogLi9hY3Q=" // jobs: c: steps: - uses: ./act
+	res := walkOf(files{
+		".github/workflows":       []map[string]string{{"type": "file", "path": ".github/workflows/a.yml"}},
+		".github/workflows/a.yml": map[string]string{"type": "file", "encoding": "base64", "content": wf},
+		"act/action.yml":          &api.HTTPError{StatusCode: http.StatusInternalServerError},
+	})
+	if res.Err == nil || len(res.Problems) != 0 {
+		t.Errorf("err = %v, problems = %q; want only the API error", res.Err, res.Problems)
 	}
 }

@@ -31,7 +31,7 @@ func (r *report) onceProblem(once, where, format string, args ...any) {
 
 func (r *report) fail(err error) {
 	if r.err == nil || errors.Is(r.err, gate.ErrStopped) {
-		r.err = fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err)
+		r.err = output.CleanError(fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err))
 	}
 }
 

@@ -1,0 +1,6 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "invalid reusable workflow reference"
+  - "example/callee@v1"
+requests: 5

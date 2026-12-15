@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app, --ref, "../x"]
+expect: error
+stderr_contains:
+  - "invalid --ref"
+requests: 0

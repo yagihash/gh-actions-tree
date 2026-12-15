@@ -41,7 +41,8 @@ the directory name is the SHA.
 | Key | Meaning |
 |---|---|
 | `args` | command line arguments, without the program name (required) |
-| `repo` | value of `GH_REPO` for the run (cases that read the local HEAD) |
+| `repo` | value of `GH_REPO` for the run; it names the repository like `--repo` |
+| `remote` | `OWNER/NAME` of the GitHub remote of the local repository (cases that read the local HEAD) |
 | `head` | `commit` and `branch` to put in a temporary `git init` repository; no `branch` means detached |
 | `expect` | `json` (output equals `expected.json`, exit 0), `error` (exit 1, nothing on stdout) or `usage` (a usage error, exit 2) |
 | `stderr_contains` | strings stderr must contain (required for `expect: error` and `expect: usage`) |
