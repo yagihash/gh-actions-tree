@@ -1,0 +1,26 @@
+# Changelog
+
+## [v0.1.0](https://github.com/yagihash/gh-actions-tree/commits/v0.1.0) - 2026-12-15
+
+### Features
+- feat: add the CLI foundation (flags, repository and commit resolution) by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/6
+- feat: add the JSON output types and encoder by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/7
+- feat: add the uses and docker reference parsers by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/9
+- feat: embed licenses, add --licenses and the release build script by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/12
+- feat: add the workflow and action.yml parsers by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/10
+- feat: add the actions.lock parser and lookup by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/11
+- feat: print workflows and their direct dependencies with --json by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/18
+- feat: follow composite, docker and local actions by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/19
+- feat: follow reusable workflows and remove pending.txt by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/20
+### Bug Fixes
+- fix: tighten boundary checks in the uses, dockerref, workflow and lockfile parsers by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/17
+### Other changes
+- ci: set up cage (ghmint policies, auto-merge, tagpr with a ghmint token) by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/3
+- test: add fake REST API and first golden cases by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/4
+- test: add remaining golden cases by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/5
+- test: make the fake API's test data checks strict and cover testdata/shared by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/8
+- ci: add the release-build job and fix ci.yml filters by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/13
+- ci: build, attest and publish releases in tagpr.yml by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/14
+- feat: add the ref resolver by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/15
+- feat: add the pin decision by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/16
+- docs: add README by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/21
