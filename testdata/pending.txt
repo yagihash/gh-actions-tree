@@ -1,23 +1,8 @@
 # Cases that are still expected to fail. A task that makes a case pass removes its line; the last task deletes this file.
-lock-composite-child
-lock-nested-composite
-lock-reusable-call-not-pinned
-lock-callee-repo-lockfile
-local-composite-remote-child
-local-nested
-local-missing-action-file
 local-reusable-workflow
-local-inside-remote-composite
-docker-composite-step
-docker-action-runs-image
+lock-callee-repo-lockfile
+lock-reusable-call-not-pinned
 reusable-at-sha
 reusable-at-tag
-reusable-nested
 reusable-container-and-services
-composite-three-deep
-action-yaml-fallback
-composite-diamond
-composite-cycle
-composite-depth-over-limit
-unfollowable-broken-action-yml
-unfollowable-missing-action-yml
+reusable-nested
