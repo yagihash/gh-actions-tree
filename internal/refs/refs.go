@@ -97,7 +97,7 @@ func New(c Getter) *Resolver { return &Resolver{c: c} }
 // ReasonAmbiguous; without it a tag wins and the branch is not looked up.
 func (r *Resolver) Resolve(repo, name string, qual uses.RefKind, strict bool) (Resolved, error) {
 	repo = strings.ToLower(repo)
-	if !validName(name) {
+	if !ValidName(name) {
 		return Resolved{}, &Error{repo, output.Clean(name), ReasonBadName}
 	}
 	miss := &Error{repo, name, ReasonMissing}
@@ -162,7 +162,7 @@ func (r *Resolver) fetch(k key) (string, error) {
 	var ref struct {
 		Object object `json:"object"`
 	}
-	ok, err := r.get(fmt.Sprintf("repos/%s/git/ref/%s/%s", k.repo, dir, escape(k.name)), &ref)
+	ok, err := r.get(fmt.Sprintf("repos/%s/git/ref/%s/%s", k.repo, dir, Escape(k.name)), &ref)
 	if err != nil || !ok {
 		return "", err
 	}
@@ -202,8 +202,8 @@ func (r *Resolver) get(path string, out any) (bool, error) {
 	return false, fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err)
 }
 
-// validName rejects what cannot be a ref name before it goes into a URL.
-func validName(n string) bool {
+// ValidName rejects what cannot be a ref name before it goes into a URL.
+func ValidName(n string) bool {
 	if n == "" || output.Clean(n) != n {
 		return false
 	}
@@ -215,7 +215,8 @@ func validName(n string) bool {
 	return true
 }
 
-func escape(name string) string {
+// Escape escapes each segment of a ref name for a URL path.
+func Escape(name string) string {
 	segs := strings.Split(name, "/")
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)

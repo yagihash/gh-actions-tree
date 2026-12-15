@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/cli/go-gh/v2/pkg/term"
@@ -14,7 +15,11 @@ import (
 var version = "dev"
 
 func main() {
-	wd, _ := os.Getwd()
+	wd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cannot read the current directory:", err)
+		os.Exit(1)
+	}
 	color, ascii := cli.Detect(os.Getenv)
 	os.Exit(cli.Run(os.Args[1:], cli.Env{
 		Color: color, ASCII: ascii, Stdout: os.Stdout, Stderr: os.Stderr, Dir: wd, Version: version,

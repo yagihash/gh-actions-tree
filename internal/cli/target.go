@@ -12,6 +12,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yagihash/gh-actions-tree/internal/output"
+	"github.com/yagihash/gh-actions-tree/internal/refs"
 )
 
 // Target is what is read: a repository at one commit.
@@ -46,7 +47,7 @@ func get(c *api.RESTClient, path string, out any) error {
 	case errors.As(err, &he) && (he.StatusCode == http.StatusNotFound || he.StatusCode == http.StatusUnprocessableEntity):
 		return errNotFound
 	default:
-		return fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err)
+		return output.CleanError(fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err))
 	}
 }
 
@@ -54,7 +55,7 @@ func commitOf(c *api.RESTClient, repo, ref string) (string, error) {
 	var r struct {
 		SHA string `json:"sha"`
 	}
-	if err := get(c, fmt.Sprintf("repos/%s/commits/%s", repo, ref), &r); err != nil {
+	if err := get(c, fmt.Sprintf("repos/%s/commits/%s", repo, refs.Escape(ref)), &r); err != nil {
 		return "", err
 	}
 	if !sha40.MatchString(r.SHA) {
@@ -67,7 +68,10 @@ func commitOf(c *api.RESTClient, repo, ref string) (string, error) {
 // local HEAD; with --repo only, the default branch; with --ref, that ref.
 func resolveTarget(c *api.RESTClient, dir string, r repository.Repository, explicitRepo bool, ref string) (Target, error) {
 	name := r.Owner + "/" + r.Name
-	if ref != "" && (strings.HasPrefix(ref, "-") || output.HasUnsafe(ref)) {
+	if output.HasUnsafe(name) {
+		return Target{}, fmt.Errorf("invalid repository %q", name)
+	}
+	if ref != "" && (strings.HasPrefix(ref, "-") || !refs.ValidName(ref)) {
 		return Target{}, fmt.Errorf("invalid --ref %q", ref)
 	}
 	switch {
@@ -80,7 +84,7 @@ func resolveTarget(c *api.RESTClient, dir string, r repository.Repository, expli
 		if err := get(c, "repos/"+name, &info); err != nil {
 			return Target{}, repoErr(name, err)
 		}
-		if info.DefaultBranch == "" || output.HasUnsafe(info.DefaultBranch) {
+		if !refs.ValidName(info.DefaultBranch) {
 			return Target{}, fmt.Errorf("%s has no usable default branch", name)
 		}
 		ref = info.DefaultBranch

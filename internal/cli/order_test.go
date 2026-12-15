@@ -23,7 +23,7 @@ func runCase(t *testing.T, c fakeapi.Case, args []string, ft *fakeapi.Transport)
 		dir = gitRepo(t, c.Head)
 	}
 	var o, e bytes.Buffer
-	code := Run(args, Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test", Transport: ft})
+	code := Run(args, Env{Stdout: &o, Stderr: &e, Dir: dir, Remote: c.Remote, Version: "test", Transport: ft})
 	var reqs []string
 	for _, r := range ft.Requests() {
 		reqs = append(reqs, r.Method+" "+r.Path)
