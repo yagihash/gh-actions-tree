@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yagihash/gh-actions-tree/internal/licenses"
@@ -96,7 +95,7 @@ func Run(args []string, env Env) int {
 		}
 		return exitFailure
 	}
-	if err := output.Encode(env.Stdout, res.Document); err != nil {
+	if err := output.Encode(env.Stdout, output.Sanitize(res.Document)); err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}
@@ -108,8 +107,4 @@ func resolveRepo(flagValue string) (repository.Repository, error) {
 		return repository.Parse(flagValue)
 	}
 	return repository.Current()
-}
-
-func hasControl(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }

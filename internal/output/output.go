@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 )
 
 // SchemaVersion is the value of the top-level schema_version field.
@@ -154,13 +155,13 @@ func (d Dependency) MarshalJSON() ([]byte, error) {
 	}{
 		{"kind", d.Kind, false},
 		{"source", d.Source, false},
-		{"uses", Clean(d.Uses), false},
-		{"name", Clean(d.Name), false},
-		{"ref", Clean(d.Ref), false},
-		{"version_comment", Clean(d.VersionComment), d.VersionComment == ""},
-		{"commit", Clean(d.Commit), d.Commit == ""},
-		{"locked_ref", Clean(d.LockedRef), d.LockedRef == ""},
-		{"digest", Clean(d.Digest), d.Digest == ""},
+		{"uses", d.Uses, false},
+		{"name", d.Name, false},
+		{"ref", d.Ref, false},
+		{"version_comment", d.VersionComment, d.VersionComment == ""},
+		{"commit", d.Commit, d.Commit == ""},
+		{"locked_ref", d.LockedRef, d.LockedRef == ""},
+		{"digest", d.Digest, d.Digest == ""},
 		{"pinned", d.Pin.Pinned(), false},
 		{"pin", d.Pin, false},
 		{"children", children, false},
@@ -189,18 +190,83 @@ func encode(v any) ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// Clean removes the control characters of text that comes from outside (a comment,
-// a ref name), except newline and tab, so it is safe on a terminal.
+// Unsafe reports whether r must not reach a terminal: C0 and C1 controls, and the
+// invisible format characters (bidi controls, zero-width characters, line and
+// paragraph separators) that can reorder or hide text. It is the one predicate
+// for every check of text from outside.
+func Unsafe(r rune) bool {
+	return r < 0x20 || (r >= 0x7f && r <= 0x9f) ||
+		unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// HasUnsafe reports whether s contains an unsafe character.
+func HasUnsafe(s string) bool { return strings.ContainsFunc(s, Unsafe) }
+
+// Clean removes the unsafe characters of text that comes from outside (an error
+// message, a ref name), except newline and tab. Use Sanitize for a Document.
 func Clean(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+		if r != '\n' && r != '\t' && Unsafe(r) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// text makes one line of text safe: unsafe characters are removed, newline and
+// tab become a space.
+func text(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return ' '
+		case Unsafe(r):
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// Sanitize returns a copy of d whose every string is safe to print on a terminal
+// and fits on one line. It is called once, where the Document enters the program;
+// the encoder and renderers trust it and do not clean again.
+func Sanitize(d Document) Document {
+	d.Repository, d.Ref, d.Commit = text(d.Repository), text(d.Ref), text(d.Commit)
+	if d.Workflows != nil {
+		ws := make([]Workflow, len(d.Workflows))
+		for i, w := range d.Workflows {
+			ws[i] = Workflow{Path: text(w.Path), Jobs: sanitizeJobs(w.Jobs)}
+		}
+		d.Workflows = ws
+	}
+	return d
+}
+
+func sanitizeJobs(jobs []Job) []Job {
+	if jobs == nil {
+		return nil
+	}
+	out := make([]Job, len(jobs))
+	for i, j := range jobs {
+		out[i] = Job{ID: text(j.ID), Dependencies: sanitizeDeps(j.Dependencies)}
+	}
+	return out
+}
+
+func sanitizeDeps(deps []Dependency) []Dependency {
+	if deps == nil {
+		return nil
+	}
+	out := make([]Dependency, len(deps))
+	for i, d := range deps {
+		d.Uses, d.Name, d.Ref = text(d.Uses), text(d.Name), text(d.Ref)
+		d.VersionComment, d.Commit = text(d.VersionComment), text(d.Commit)
+		d.LockedRef, d.Digest = text(d.LockedRef), text(d.Digest)
+		d.Children = sanitizeDeps(d.Children)
+		d.Jobs = sanitizeJobs(d.Jobs)
+		out[i] = d
+	}
+	return out
 }
 
 // Encode writes the document as indented JSON (two spaces) and a final newline.
@@ -210,10 +276,9 @@ func Encode(w io.Writer, d Document) error {
 		SchemaVersion int `json:"schema_version"`
 		Document
 	}{SchemaVersion, d}
-	out.Repository, out.Ref, out.Commit = Clean(d.Repository), Clean(d.Ref), Clean(d.Commit)
+	out.Repository, out.Ref, out.Commit = Clean(d.Repository), d.Ref, d.Commit
 	out.Workflows = append([]Workflow{}, d.Workflows...)
 	for i := range out.Workflows {
-		out.Workflows[i].Path = Clean(out.Workflows[i].Path)
 		out.Workflows[i].Jobs = fixJobs(out.Workflows[i].Jobs)
 	}
 	raw, err := encode(out)
@@ -229,11 +294,10 @@ func Encode(w io.Writer, d Document) error {
 	return err
 }
 
-// fixJobs cleans job ids and turns nil lists into empty ones, without changing the input.
+// fixJobs turns nil lists into empty ones, without changing the input.
 func fixJobs(jobs []Job) []Job {
 	out := make([]Job, len(jobs))
 	for i, j := range jobs {
-		j.ID = Clean(j.ID)
 		if j.Dependencies == nil {
 			j.Dependencies = []Dependency{}
 		}

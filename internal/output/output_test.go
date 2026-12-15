@@ -61,19 +61,94 @@ func TestPinnedFollowsPin(t *testing.T) {
 	}
 }
 
-func TestEscapingAndControlCharacters(t *testing.T) {
-	doc := Document{Repository: "o/r", Ref: "x\x1b[31m\ty", Workflows: []Workflow{{Path: "a.yml", Jobs: []Job{{ID: "j", Dependencies: []Dependency{{
-		Kind: KindAction, Source: SourceStep, Uses: "a/b@v1 # \"q\" <b> \x07", Name: "a/b", Ref: "v1",
-		VersionComment: "v1\x00", Pin: PinSHA,
+func TestEncodeEscapesQuotesWithoutHTMLEscaping(t *testing.T) {
+	doc := Document{Repository: "o/r", Workflows: []Workflow{{Path: "a.yml", Jobs: []Job{{ID: "j", Dependencies: []Dependency{{
+		Kind: KindAction, Source: SourceStep, Uses: "a/b@v1 # \"q\" <b>", Name: "a/b", Ref: "v1", Pin: PinSHA,
 	}}}}}}}
-	got := encodeString(t, doc)
-	if strings.ContainsAny(got, "\x1b\x07\x00") {
-		t.Errorf("control characters in output: %q", got)
+	if got := encodeString(t, doc); !strings.Contains(got, `\"q\" <b>`) {
+		t.Errorf("output: %s", got)
 	}
-	for _, s := range []string{`"ref": "x[31m\ty"`, `\"q\" <b> `, `"version_comment": "v1"`} {
-		if !strings.Contains(got, s) {
-			t.Errorf("output lacks %s:\n%s", s, got)
+}
+
+const dirty = "a\x1b[31m\u202eb\u200bc\u0085d\x7fe\nf\tg\u2028h"
+const clean = "a[31mbcde f gh"
+
+func TestSanitizeCleansEveryStringField(t *testing.T) {
+	d := func(uses string) Dependency {
+		return Dependency{Kind: KindAction, Source: SourceStep, Pin: PinTag,
+			Uses: uses, Name: dirty, Ref: dirty, VersionComment: dirty, Commit: dirty, LockedRef: dirty, Digest: dirty}
+	}
+	child := d(dirty)
+	inner := Job{ID: dirty, Dependencies: []Dependency{d(dirty)}}
+	parent := d(dirty)
+	parent.Kind = KindReusableWorkflow
+	parent.Children = []Dependency{child}
+	parent.Jobs = []Job{inner}
+	in := Document{Repository: dirty, Ref: dirty, Commit: dirty,
+		Workflows: []Workflow{{Path: dirty, Jobs: []Job{{ID: dirty, Dependencies: []Dependency{parent}}}}}}
+	got := Sanitize(in)
+
+	check := func(field, v string) {
+		t.Helper()
+		if v != clean {
+			t.Errorf("%s = %q, want %q", field, v, clean)
 		}
+	}
+	check("repository", got.Repository)
+	check("ref", got.Ref)
+	check("commit", got.Commit)
+	w := got.Workflows[0]
+	check("path", w.Path)
+	check("job id", w.Jobs[0].ID)
+	for _, p := range []Dependency{w.Jobs[0].Dependencies[0], w.Jobs[0].Dependencies[0].Children[0], w.Jobs[0].Dependencies[0].Jobs[0].Dependencies[0]} {
+		check("uses", p.Uses)
+		check("name", p.Name)
+		check("dep ref", p.Ref)
+		check("version_comment", p.VersionComment)
+		check("dep commit", p.Commit)
+		check("locked_ref", p.LockedRef)
+		check("digest", p.Digest)
+	}
+	check("callee job id", w.Jobs[0].Dependencies[0].Jobs[0].ID)
+	if in.Workflows[0].Path != dirty {
+		t.Error("the input was changed")
+	}
+}
+
+func TestSanitizeKeepsNilAndEmptyLists(t *testing.T) {
+	got := Sanitize(Document{Workflows: []Workflow{{Jobs: []Job{{Dependencies: []Dependency{{Pin: PinTag}}}}}}})
+	d := got.Workflows[0].Jobs[0].Dependencies[0]
+	if d.Children != nil || d.Jobs != nil {
+		t.Errorf("nil lists changed: %+v", d)
+	}
+}
+
+// A job id written with a YAML escape (the file has no raw control character) is a
+// right-to-left override; it does not reach the JSON.
+func TestEscapedBidiJobIDIsNotInTheJSON(t *testing.T) {
+	doc := Sanitize(Document{Repository: "o/r", Workflows: []Workflow{{Path: "a.yml", Jobs: []Job{{ID: "a\u202eb"}}}}})
+	got := encodeString(t, doc)
+	if !strings.Contains(got, `"id": "ab"`) || strings.Contains(got, "202") || strings.ContainsRune(got, '\u202e') {
+		t.Errorf("output:\n%s", got)
+	}
+}
+
+func TestUnsafeAndClean(t *testing.T) {
+	for _, r := range []rune{0, 0x1f, 0x7f, 0x85, 0x9f, 0x202e, 0x2066, 0x200b, 0x2029, 0xfeff} {
+		if !Unsafe(r) {
+			t.Errorf("%U is safe", r)
+		}
+	}
+	for _, r := range []rune{' ', 'a', 0xa0, 0xe9, '日'} {
+		if Unsafe(r) {
+			t.Errorf("%U is unsafe", r)
+		}
+	}
+	if !HasUnsafe("v1\u0085") || HasUnsafe("v1") {
+		t.Error("HasUnsafe")
+	}
+	if got := Clean("a\u202eb\nc\td\x1b"); got != "ab\nc\td" {
+		t.Errorf("Clean = %q", got)
 	}
 }
 

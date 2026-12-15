@@ -11,6 +11,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/yagihash/gh-actions-tree/internal/output"
 )
 
 // Target is what is read: a repository at one commit.
@@ -66,7 +67,7 @@ func commitOf(c *api.RESTClient, repo, ref string) (string, error) {
 // local HEAD; with --repo only, the default branch; with --ref, that ref.
 func resolveTarget(c *api.RESTClient, dir string, r repository.Repository, explicitRepo bool, ref string) (Target, error) {
 	name := r.Owner + "/" + r.Name
-	if ref != "" && (strings.HasPrefix(ref, "-") || hasControl(ref)) {
+	if ref != "" && (strings.HasPrefix(ref, "-") || output.HasUnsafe(ref)) {
 		return Target{}, fmt.Errorf("invalid --ref %q", ref)
 	}
 	switch {
@@ -79,7 +80,7 @@ func resolveTarget(c *api.RESTClient, dir string, r repository.Repository, expli
 		if err := get(c, "repos/"+name, &info); err != nil {
 			return Target{}, repoErr(name, err)
 		}
-		if info.DefaultBranch == "" || hasControl(info.DefaultBranch) {
+		if info.DefaultBranch == "" || output.HasUnsafe(info.DefaultBranch) {
 			return Target{}, fmt.Errorf("%s has no usable default branch", name)
 		}
 		ref = info.DefaultBranch
@@ -108,7 +109,7 @@ func localHead(c *api.RESTClient, dir, name string) (Target, error) {
 		return Target{}, fmt.Errorf("cannot read the local HEAD (is %s a git repository?): %v", dir, err)
 	}
 	ref, err := git(dir, "symbolic-ref", "--short", "-q", "HEAD")
-	if err != nil || ref == "" || hasControl(ref) {
+	if err != nil || ref == "" || output.HasUnsafe(ref) {
 		ref = sha // detached
 	}
 	if _, err := commitOf(c, name, sha); errors.Is(err, errNotFound) {
