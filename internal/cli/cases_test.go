@@ -94,8 +94,11 @@ func TestCases(t *testing.T) {
 					t.Errorf("stderr %q does not contain %q", &stderr, s)
 				}
 			}
-			if c.MaxRequests > 0 && len(ft.Requests()) > c.MaxRequests {
-				t.Errorf("%d requests, want at most %d", len(ft.Requests()), c.MaxRequests)
+			if n := len(ft.Requests()); n != *c.Requests {
+				t.Errorf("%d requests, want %d: %v", n, *c.Requests, ft.Requests())
+			}
+			if rep := ft.Repeated(); len(rep) > 0 {
+				t.Errorf("repeated requests: %v", rep)
 			}
 			if c.Expect == "usage" {
 				if stdout.Len() != 0 {

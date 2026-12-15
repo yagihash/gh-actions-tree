@@ -4,3 +4,4 @@ stderr_contains:
   - "example/tool@v1"
   - "tag"
   - "branch"
+requests: 7

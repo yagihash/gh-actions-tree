@@ -3,3 +3,4 @@ expect: error
 stderr_contains:
   - "actions.lock"
   - "v1.0.0"
+requests: 7

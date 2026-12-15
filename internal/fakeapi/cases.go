@@ -28,8 +28,8 @@ type Case struct {
 	Expect string `yaml:"expect"`
 	// StderrContains lists strings stderr must contain (error cases).
 	StderrContains []string `yaml:"stderr_contains"`
-	// MaxRequests, when set, is the most requests the run may make.
-	MaxRequests int `yaml:"max_requests"`
+	// Requests is the exact number of requests the run makes (required; 0 is valid).
+	Requests *int `yaml:"requests"`
 }
 
 // Head describes the local git HEAD of a case. An empty Branch means detached.
@@ -80,6 +80,9 @@ func loadCase(dir string) (Case, error) {
 	c.Name, c.Dir = filepath.Base(dir), dir
 	if c.Expect != "json" && c.Expect != "error" && c.Expect != "usage" {
 		return Case{}, fmt.Errorf("expect must be json, error or usage, got %q", c.Expect)
+	}
+	if c.Requests == nil || *c.Requests < 0 {
+		return Case{}, fmt.Errorf("requests is required and must not be negative")
 	}
 	if len(c.Args) == 0 {
 		return Case{}, fmt.Errorf("args is empty")

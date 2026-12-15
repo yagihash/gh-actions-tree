@@ -43,7 +43,7 @@ the directory name is the SHA.
 | `head` | `commit` and `branch` to put in a temporary `git init` repository; no `branch` means detached |
 | `expect` | `json` (output equals `expected.json`, exit 0), `error` (exit 1, nothing on stdout) or `usage` (a usage error, exit 2) |
 | `stderr_contains` | strings stderr must contain (required for `expect: error` and `expect: usage`) |
-| `max_requests` | the most requests the run may make |
+| `requests` | the exact number of requests the run makes (required, `0` is valid); a case also fails if any request is repeated |
 
 Unknown keys are errors.
 

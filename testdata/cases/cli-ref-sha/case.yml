@@ -1,2 +1,3 @@
 args: [--json, --repo, example/app, --ref, 2000000000000000000000000000000000000002]
 expect: json
+requests: 6
