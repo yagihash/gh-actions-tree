@@ -133,7 +133,7 @@ A dependency has these fields, in this order:
 | `children` | what this dependency uses in turn (composite steps, the image of a Docker action); always an array |
 | `jobs` | only for reusable workflows: the called workflow's jobs, in the same shape as `workflows[].jobs` |
 
-`./path` inside a remote action or workflow refers to the caller's workspace and cannot be resolved: it is a `local_action` with no children.
+`./path` in a step inside a remote action or workflow refers to the caller's workspace and cannot be resolved: it is a `local_action` with no children. A job-level `uses: ./.github/workflows/x.yml` in a remote workflow is followed in that workflow's repository, at the same commit, as GitHub does.
 
 ## Verifying a release
 
