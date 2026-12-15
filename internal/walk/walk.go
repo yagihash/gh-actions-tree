@@ -80,7 +80,7 @@ type scope struct {
 }
 
 func (w *Walker) problem(where, format string, args ...any) {
-	w.probs = append(w.probs, where+": "+output.Clean(fmt.Sprintf(format, args...)))
+	w.probs = append(w.probs, output.Clean(where+": "+fmt.Sprintf(format, args...)))
 }
 
 func (w *Walker) workflowPaths(repo, commit string) []string {
@@ -92,9 +92,14 @@ func (w *Walker) workflowPaths(repo, commit string) []string {
 	}
 	var out []string
 	for _, e := range list {
-		if e.Type == "file" && (strings.HasSuffix(e.Path, ".yml") || strings.HasSuffix(e.Path, ".yaml")) {
-			out = append(out, e.Path)
+		if e.Type != "file" || !(strings.HasSuffix(e.Path, ".yml") || strings.HasSuffix(e.Path, ".yaml")) {
+			continue
 		}
+		if output.Clean(e.Path) != e.Path {
+			w.problem("workflow "+e.Path, "the file name contains a control character")
+			continue
+		}
+		out = append(out, e.Path)
 	}
 	sort.Strings(out)
 	return out
