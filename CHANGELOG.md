@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.2.0](https://github.com/yagihash/gh-actions-tree/compare/v0.1.0...v0.2.0) - 2026-12-15
+
+### Features
+- feat: add colors and terminal detection for the tree by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/25
+- feat: print the tree by default and add --unpinned by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/26
+### Bug Fixes
+- fix: look up sub-path actions in the lockfile by repository by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/27
+### Other changes
+- feat: sanitize the Document once at the boundary by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/22
+- feat: add the tree renderer and --unpinned pruning by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/24
+
 ## [v0.1.0](https://github.com/yagihash/gh-actions-tree/commits/v0.1.0) - 2026-12-15
 
 ### Features
