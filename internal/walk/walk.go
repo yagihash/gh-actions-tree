@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/yagihash/gh-actions-tree/internal/fetch"
 	"github.com/yagihash/gh-actions-tree/internal/lockfile"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/pin"
@@ -42,8 +43,8 @@ type Result struct {
 type Walker struct {
 	c     Getter
 	res   *refs.Resolver
-	files map[fileKey]file
-	locks map[string]*lockfile.Lockfile
+	files fetch.Memo[fileKey, file]
+	locks fetch.Memo[string, *lockfile.Lockfile]
 	probs []string
 	fatal error
 }
@@ -57,7 +58,7 @@ type file struct {
 
 // New returns a Walker that reads through c.
 func New(c Getter) *Walker {
-	return &Walker{c: c, res: refs.New(c), files: map[fileKey]file{}, locks: map[string]*lockfile.Lockfile{}}
+	return &Walker{c: c, res: refs.New(c)}
 }
 
 // Walk reads the workflows of repo ("owner/name") at commit. ref is only reported.
@@ -272,38 +273,33 @@ func (w *Walker) image(where string, img *workflow.Image, src output.Source) (ou
 
 // lockfileOf reads the actions.lock of repo at commit; nil means there is none (or it is unusable, which is reported).
 func (w *Walker) lockfileOf(repo, commit string) *lockfile.Lockfile {
-	k := strings.ToLower(repo) + "@" + commit
-	if l, ok := w.locks[k]; ok {
-		return l
-	}
-	var l *lockfile.Lockfile
-	if data, ok := w.fetch(repo, commit, lockfile.Path); ok {
-		var err error
-		if l, err = lockfile.Parse(data); err != nil {
-			w.problem(repo+" "+lockfile.Path, "%v", err)
-			l = nil
+	return w.locks.Do(strings.ToLower(repo)+"@"+commit, func() *lockfile.Lockfile {
+		data, ok := w.fetch(repo, commit, lockfile.Path)
+		if !ok {
+			return nil
 		}
-	}
-	w.locks[k] = l
-	return l
+		l, err := lockfile.Parse(data)
+		if err != nil {
+			w.problem(repo+" "+lockfile.Path, "%v", err)
+			return nil
+		}
+		return l
+	})
 }
 
 // fetch reads one file at a commit (cached). ok is false when it does not exist.
 func (w *Walker) fetch(repo, commit, p string) ([]byte, bool) {
-	k := fileKey{strings.ToLower(repo), commit, p}
-	if f, ok := w.files[k]; ok {
-		return f.data, f.found
-	}
-	var r struct {
-		Type, Encoding, Content string
-	}
-	f := file{}
-	if w.get(contentsPath(repo, commit, p), &r) && r.Type == "file" && r.Encoding == "base64" {
-		if b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", "")); err == nil {
-			f = file{b, true}
+	f := w.files.Do(fileKey{strings.ToLower(repo), commit, p}, func() file {
+		var r struct {
+			Type, Encoding, Content string
 		}
-	}
-	w.files[k] = f
+		if w.get(contentsPath(repo, commit, p), &r) && r.Type == "file" && r.Encoding == "base64" {
+			if b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", "")); err == nil {
+				return file{b, true}
+			}
+		}
+		return file{}
+	})
 	return f.data, f.found
 }
 

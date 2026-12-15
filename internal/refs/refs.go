@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/yagihash/gh-actions-tree/internal/fetch"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/uses"
 )
@@ -78,15 +79,15 @@ type result struct {
 	err    error
 }
 
-// Resolver looks refs up and remembers every answer. It is not safe for concurrent
-// use.
+// Resolver looks refs up and remembers every answer. It is safe for concurrent use:
+// concurrent lookups of one ref share one fetch.
 type Resolver struct {
 	c     Getter
-	cache map[key]result
+	cache fetch.Memo[key, result]
 }
 
 // New returns a Resolver that reads through c.
-func New(c Getter) *Resolver { return &Resolver{c: c, cache: map[key]result{}} }
+func New(c Getter) *Resolver { return &Resolver{c: c} }
 
 // Resolve finds what name (a bare name, as u.RefName() gives it) in repo
 // ("owner/name") refers to. qual says how it was written: RefName looks for a tag and
@@ -138,12 +139,11 @@ func found(k Kind, commit string, err error, miss *Error) (Resolved, error) {
 }
 
 func (r *Resolver) lookup(k key) (string, error) {
-	if res, ok := r.cache[k]; ok {
-		return res.commit, res.err
-	}
-	c, err := r.fetch(k)
-	r.cache[k] = result{c, err}
-	return c, err
+	res := r.cache.Do(k, func() result {
+		c, err := r.fetch(k)
+		return result{c, err}
+	})
+	return res.commit, res.err
 }
 
 type object struct {
