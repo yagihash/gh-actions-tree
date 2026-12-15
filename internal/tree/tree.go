@@ -1,0 +1,138 @@
+// Package tree renders a Document as a text tree and prunes it to the unpinned
+// dependencies. It trusts the Document: it must have gone through output.Sanitize,
+// so every node is one line.
+package tree
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/yagihash/gh-actions-tree/internal/output"
+)
+
+// Options are the choices of the renderer.
+type Options struct {
+	// ASCII draws the tree with |--, `-- and | instead of box-drawing characters.
+	ASCII bool
+}
+
+type glyphs struct{ branch, last, pipe, blank string }
+
+var (
+	unicodeGlyphs = glyphs{"├── ", "└── ", "│   ", "    "}
+	asciiGlyphs   = glyphs{"|-- ", "`-- ", "|   ", "    "}
+)
+
+// node is one line of the tree and what hangs under it.
+type node struct {
+	text     string
+	children []node
+}
+
+// Render writes the header and the tree of d to w.
+func Render(w io.Writer, d output.Document, o Options) error {
+	g := unicodeGlyphs
+	if o.ASCII {
+		g = asciiGlyphs
+	}
+	var b strings.Builder
+	commit := d.Commit
+	if len(commit) > 7 {
+		commit = commit[:7]
+	}
+	fmt.Fprintf(&b, "%s @ %s (%s)\n", d.Repository, d.Ref, commit)
+	if len(d.Workflows) == 0 {
+		b.WriteString("(no workflows)\n")
+	}
+	var roots []node
+	for _, wf := range d.Workflows {
+		roots = append(roots, node{wf.Path, jobNodes(wf.Jobs)})
+	}
+	write(&b, roots, "", g)
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func write(b *strings.Builder, nodes []node, prefix string, g glyphs) {
+	for i, n := range nodes {
+		last := i == len(nodes)-1
+		b.WriteString(prefix)
+		cont := g.pipe
+		if last {
+			b.WriteString(g.last)
+			cont = g.blank
+		} else {
+			b.WriteString(g.branch)
+		}
+		b.WriteString(n.text)
+		b.WriteByte('\n')
+		write(b, n.children, prefix+cont, g)
+	}
+}
+
+func jobNodes(jobs []output.Job) []node {
+	var ns []node
+	for _, j := range jobs {
+		n := node{text: "job " + j.ID}
+		for _, d := range j.Dependencies {
+			n.children = append(n.children, depNode(d))
+		}
+		ns = append(ns, n)
+	}
+	return ns
+}
+
+func depNode(d output.Dependency) node {
+	text := d.Uses + "  [" + string(d.Pin) + "]"
+	if d.Pin == output.PinLockfile {
+		text = d.Uses + "  [lockfile: " + d.LockedRef + "]"
+	}
+	if !d.Pin.Pinned() {
+		text = "! " + text
+	}
+	n := node{text: text}
+	for _, c := range d.Children {
+		n.children = append(n.children, depNode(c))
+	}
+	return node{text, append(n.children, jobNodes(d.Jobs)...)}
+}
+
+// Prune keeps the unpinned dependencies and the workflows, jobs and pinned
+// dependencies that lead to them. The input is not changed.
+func Prune(d output.Document) output.Document {
+	out := d
+	out.Workflows = []output.Workflow{}
+	for _, wf := range d.Workflows {
+		if jobs := pruneJobs(wf.Jobs); len(jobs) > 0 {
+			out.Workflows = append(out.Workflows, output.Workflow{Path: wf.Path, Jobs: jobs})
+		}
+	}
+	return out
+}
+
+func pruneJobs(jobs []output.Job) []output.Job {
+	var out []output.Job
+	for _, j := range jobs {
+		if deps := pruneDeps(j.Dependencies); len(deps) > 0 {
+			out = append(out, output.Job{ID: j.ID, Dependencies: deps})
+		}
+	}
+	return out
+}
+
+func pruneDeps(deps []output.Dependency) []output.Dependency {
+	var out []output.Dependency
+	for _, d := range deps {
+		c := d
+		c.Children = pruneDeps(d.Children)
+		c.Jobs = pruneJobs(d.Jobs)
+		if !d.Pin.Pinned() || len(c.Children) > 0 || len(c.Jobs) > 0 {
+			if d.Jobs != nil && c.Jobs == nil {
+				c.Jobs = []output.Job{}
+			}
+			out = append(out, c)
+		}
+	}
+	return out
+}
