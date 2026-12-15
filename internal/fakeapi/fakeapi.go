@@ -51,6 +51,22 @@ func (t *Transport) Requests() []Request {
 	return append([]Request(nil), t.requests...)
 }
 
+// Repeated returns the requests received more than once, each once, in the
+// order of their first occurrence.
+func (t *Transport) Repeated() []Request {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[Request]int{}
+	var out []Request
+	for _, r := range t.requests {
+		seen[r]++
+		if seen[r] == 2 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 type refs struct {
 	Tags      map[string]string `yaml:"tags"`
 	Heads     map[string]string `yaml:"heads"`

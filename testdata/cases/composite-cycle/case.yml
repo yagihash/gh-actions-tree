@@ -3,3 +3,4 @@ expect: error
 stderr_contains:
   - "cycle"
   - "example/a@v1"
+requests: 9

@@ -178,3 +178,19 @@ func TestMalformedRefsIsReportedNotNotFound(t *testing.T) {
 		})
 	}
 }
+
+func TestRepeatedListsEachRepeatedRequestOnce(t *testing.T) {
+	tr, c := fixture()
+	get(t, c, "/repos/o/r/commits/main", "")
+	get(t, c, "/repos/o/r/contents/a/action.yml?ref="+c1, "")
+	if got := tr.Repeated(); len(got) != 0 {
+		t.Fatalf("Repeated = %v, want none", got)
+	}
+	for i := 0; i < 2; i++ {
+		get(t, c, "/repos/o/r/commits/main", "")
+	}
+	want := []Request{{"GET", "/repos/o/r/commits/main"}}
+	if got := tr.Repeated(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Repeated = %v, want %v", got, want)
+	}
+}

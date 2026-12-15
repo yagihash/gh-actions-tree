@@ -2,3 +2,4 @@ args: [--json, --repo, example/app]
 expect: error
 stderr_contains:
   - "example/ghost@v1"
+requests: 7
