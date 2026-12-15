@@ -1,0 +1,5 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        ├── actions/checkout@1000000000000000000000000000000000000001 # needed for X  [sha]
+        └── actions/checkout@1000000000000000000000000000000000000001 # 1.2  [sha]

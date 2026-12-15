@@ -13,16 +13,37 @@ gh extension install yagihash/gh-actions-tree
 ## Usage
 
 ```sh
+gh actions-tree [--unpinned] [--repo OWNER/NAME] [--ref REF]
 gh actions-tree --json [--repo OWNER/NAME] [--ref REF]
 gh actions-tree --version
 gh actions-tree --licenses
 ```
 
-- `--json` prints the dependencies as JSON on stdout. It is required for now (a tree view comes later); without it the command exits with status 2.
+- Without `--json`, the dependencies are printed as a tree on stdout (see below).
+- `--unpinned` shows only the unpinned dependencies and the workflows, jobs and pinned dependencies that lead to them. If nothing is unpinned it prints the header and `no unpinned dependencies`, and exits 0. It cannot be combined with `--json` (usage error, status 2).
+- `--json` prints the dependencies as JSON on stdout instead (see "JSON format").
 - `--repo OWNER/NAME` reads that repository instead of the one of the current directory.
 - `--ref REF` reads a branch, tag or full commit SHA instead of the default.
 - `--version` prints the version.
-- `--licenses` prints the licenses of the code in the binary (the project's LICENSE first, then one `==== <module>@<version> ====` section per module). It works without `--json` and has no JSON form. A development build, which embeds nothing, prints "not available in this build" to stderr and exits 1.
+- `--licenses` prints the licenses of the code in the binary (the project's LICENSE first, then one `==== <module>@<version> ====` section per module). It has no tree or JSON form. A development build, which embeds nothing, prints "not available in this build" to stderr and exits 1.
+
+### Tree output
+
+```
+example/app @ main (2000000)
+├── .github/workflows/ci.yml
+│   ├── job build
+│   │   ├── actions/checkout@<40-hex> # v4.1.0  [sha]
+│   │   ├── ! actions/setup-go@v5  [tag]
+│   │   └── ! example/composite@main  [branch]
+│   │       └── actions/cache@<40-hex>  [sha]
+│   └── job deploy
+│       └── ./.github/workflows/call.yml  [local]
+```
+
+The header is `<repository> @ <ref> (<first 7 characters of the commit>)`. Each dependency line is `uses` as written, then its pin in brackets (`[lockfile: <locked_ref>]` for a lockfile pin). Unpinned dependencies start with `! `, so they stand out without color. Under a dependency come what it uses in turn, then, for a reusable workflow, its jobs.
+
+Colors (the 8 basic ANSI colors) are used when stdout is a terminal. They are off when output is piped, when `NO_COLOR` is set, or when `TERM=dumb`; `CLICOLOR` and `CLICOLOR_FORCE` are honored as in `gh`. Unpinned lines are red, jobs cyan, pinned labels green. The tree is drawn with box-drawing characters, or with `|--`, `` `-- `` and `|` when the locale (`LC_ALL`, `LC_CTYPE`, `LANG`, first one set) is not UTF-8.
 
 ### Which commit is read
 
@@ -36,7 +57,7 @@ The commit is resolved once and every file is then read at that commit, so a mov
 
 ### Exit status
 
-- `0`: the JSON was printed.
+- `0`: the tree or the JSON was printed.
 - `1`: a dependency could not be followed (a missing repository, ref or `action.yml`, invalid YAML, a cycle, an expression in `uses:`, and so on) or the API failed. Every problem is listed on stderr and nothing is printed on stdout.
 - `2`: a usage error.
 

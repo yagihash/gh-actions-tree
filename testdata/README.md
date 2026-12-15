@@ -12,6 +12,10 @@ testdata/
   cases/<case>/
     case.yml                   what to run and what to expect
     expected.json              the exact JSON output (expect: json)
+    expected.tree.txt          the plain tree: the same args without --json
+    expected.unpinned.txt      the plain tree with --unpinned
+    expected.tree.color.txt    (a few cases) the tree with colors
+    expected.tree.ascii.txt    (a few cases) the tree with ASCII characters
     repos/<owner>/<repo>/      fake repositories of this case (overlaid on shared/)
       repo.json                {"default_branch": "main"}
       refs.yml                 tags:, heads:, annotated:
@@ -42,6 +46,11 @@ the directory name is the SHA.
 | `max_requests` | the most requests the run may make |
 
 Unknown keys are errors.
+
+The tree goldens are written by `go test ./internal/cli -update` and reviewed by hand.
+`expect: json` cases are also run without `--json` (and with `--unpinned`) and compared
+with them; `expect: error` cases must also fail with exit 1 and an empty stdout without
+`--json`.
 
 ### `refs.yml`
 

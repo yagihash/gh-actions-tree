@@ -18,6 +18,9 @@ type Options struct {
 	// Color paints the output with the 8 basic ANSI colors. Removing the escape
 	// sequences gives the same text as without it.
 	Color bool
+	// Empty is the line printed when there are no workflows; the default is
+	// "(no workflows)".
+	Empty string
 }
 
 // painter wraps text in ANSI escape sequences, or leaves it alone when off.
@@ -65,7 +68,11 @@ func Render(w io.Writer, d output.Document, o Options) error {
 	}
 	b.WriteString(p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, commit)) + "\n")
 	if len(d.Workflows) == 0 {
-		b.WriteString("(no workflows)\n")
+		empty := o.Empty
+		if empty == "" {
+			empty = "(no workflows)"
+		}
+		b.WriteString(empty + "\n")
 	}
 	var roots []node
 	for _, wf := range d.Workflows {

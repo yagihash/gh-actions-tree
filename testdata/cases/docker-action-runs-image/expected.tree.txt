@@ -1,0 +1,5 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── ! example/dock@v1  [tag]
+            └── ! docker://alpine:3.19  [tag]
