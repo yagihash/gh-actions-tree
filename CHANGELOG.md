@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.3.2](https://github.com/yagihash/gh-actions-tree/compare/v0.3.1...v0.3.2) - 2026-12-15
+
+### Bug Fixes
+- fix: gate, target and progress-line follow-ups from #31-#35 by @yagihash-cage-developer[bot] in https://github.com/yagihash/gh-actions-tree/pull/39
+
 ## [v0.3.1](https://github.com/yagihash/gh-actions-tree/compare/v0.3.0...v0.3.1) - 2026-12-15
 
 ### Bug Fixes
