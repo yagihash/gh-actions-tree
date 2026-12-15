@@ -1,0 +1,9 @@
+name: CI
+on: push
+defaults_for_jobs: &base
+  container: node:20
+  steps:
+    - uses: actions/checkout@v4
+jobs:
+  build:
+    <<: *base

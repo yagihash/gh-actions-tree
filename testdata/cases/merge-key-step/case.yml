@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "merge keys (<<) are not supported by GitHub Actions"
+requests: 5
