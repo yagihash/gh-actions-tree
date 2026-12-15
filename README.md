@@ -22,6 +22,7 @@ gh actions-tree --licenses
 - Without `--json`, the dependencies are printed as a tree on stdout (see below).
 - `--unpinned` shows only the unpinned dependencies and the workflows, jobs and pinned dependencies that lead to them. If nothing is unpinned it prints the header and `no unpinned dependencies`, and exits 0. It cannot be combined with `--json` (usage error, status 2).
 - `--json` prints the dependencies as JSON on stdout instead (see "JSON format").
+- While it reads from GitHub, a progress line (a spinner, the requests sent and the seconds passed) is drawn on stderr, only when stderr is a terminal. It is erased before anything else is printed; when stderr is redirected, nothing is drawn.
 - `--repo OWNER/NAME` reads that repository instead of the one of the current directory.
 - `--ref REF` reads a branch, tag or full commit SHA instead of the default.
 - `--version` prints the version.
