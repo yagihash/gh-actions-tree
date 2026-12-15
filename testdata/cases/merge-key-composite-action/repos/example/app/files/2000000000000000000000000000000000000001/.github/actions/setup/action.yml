@@ -1,0 +1,10 @@
+name: Setup
+description: Composite action whose step comes through a merge key.
+runs:
+  using: composite
+  steps:
+    - &checkout
+      uses: actions/checkout@v4
+    - <<: *checkout
+      with:
+        fetch-depth: 0

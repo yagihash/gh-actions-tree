@@ -59,7 +59,7 @@ The commit is resolved once and every file is then read at that commit, so a mov
 ### Exit status
 
 - `0`: the tree or the JSON was printed.
-- `1`: a dependency could not be followed (a missing repository, ref or `action.yml`, invalid YAML, a cycle, an expression in `uses:`, and so on) or the API failed. Every problem is listed on stderr and nothing is printed on stdout.
+- `1`: a dependency could not be followed (a missing repository, ref or `action.yml`, invalid YAML, a YAML merge key (`<<`, which GitHub Actions does not support), a cycle, an expression in `uses:`, and so on) or the API failed. Every problem is listed on stderr and nothing is printed on stdout.
 - `2`: a usage error.
 
 ### Pin detection
