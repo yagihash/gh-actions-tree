@@ -81,7 +81,7 @@ func TestProgressLeavesNothing(t *testing.T) {
 func progressRun(t *testing.T, env Env) (int, string, string) {
 	t.Helper()
 	var o, e bytes.Buffer
-	env.Stdout, env.Stderr, env.Version = &o, &e, "test"
+	env.Stdout, env.Stderr, env.Version, env.Remote = &o, &e, "test", "example/app"
 	env.Dir = gitRepo(t, &fakeapi.Head{Commit: "2000000000000000000000000000000000000001", Branch: "main"})
 	env.Progress = true
 	env.Tick = make(chan time.Time)
