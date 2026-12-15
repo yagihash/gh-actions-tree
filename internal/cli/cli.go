@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -83,6 +84,8 @@ func Run(args []string, env Env) int {
 	}
 
 	var count progress.Counter
+	var line atomic.Pointer[progress.Spinner]
+	defer watchInterrupt(env, &line)()
 	repo, explicitRepo, err := resolveRepo(env, *repoFlag)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", output.Clean(err.Error()))
@@ -91,6 +94,7 @@ func Run(args []string, env Env) int {
 	if env.Progress {
 		sp, stop := startProgress(env, &count)
 		defer stop()
+		line.Store(sp)
 		// From here on, whatever is written first erases the progress line.
 		env.Stdout, env.Stderr = sp.Before(env.Stdout), sp.Before(env.Stderr)
 	}
@@ -161,9 +165,33 @@ func resolveRepo(env Env, flagValue string) (r repository.Repository, explicit b
 	return r, explicit, err
 }
 
-// startProgress draws the progress line on env.Stderr until the returned stop is
-// called. An interrupt erases the line and ends the process with 130, as a process
-// killed by SIGINT does.
+// watchInterrupt ends the process with 130 on an interrupt, as a process killed by
+// SIGINT does, after erasing the progress line when one is drawn. It watches for
+// the whole run, with the line on or off, because a subscribed signal no longer
+// kills the process by itself. The returned func ends the watch.
+func watchInterrupt(env Env, line *atomic.Pointer[progress.Spinner]) func() {
+	if env.Interrupt == nil {
+		return func() {}
+	}
+	exit := env.Exit
+	if exit == nil {
+		exit = os.Exit
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-env.Interrupt:
+			if sp := line.Load(); sp != nil {
+				sp.Stop()
+			}
+			exit(exitInterrupt)
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
+}
+
+// startProgress draws the progress line on env.Stderr until the returned stop is called.
 func startProgress(env Env, count *progress.Counter) (*progress.Spinner, func()) {
 	tick := env.Tick
 	stopTicker := func() {}
@@ -173,23 +201,7 @@ func startProgress(env Env, count *progress.Counter) (*progress.Spinner, func())
 		tick = t.C
 	}
 	sp := progress.Start(env.Stderr, count, tick, time.Now, env.ASCII)
-	done := make(chan struct{})
-	if env.Interrupt != nil {
-		exit := env.Exit
-		if exit == nil {
-			exit = os.Exit
-		}
-		go func() {
-			select {
-			case <-env.Interrupt:
-				sp.Stop()
-				exit(exitInterrupt)
-			case <-done:
-			}
-		}()
-	}
 	return sp, func() {
-		close(done)
 		sp.Stop()
 		stopTicker()
 	}

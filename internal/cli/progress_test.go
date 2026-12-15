@@ -173,3 +173,28 @@ func (b blockingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	<-b.block
 	return nil, errors.New("closed")
 }
+
+// The interrupt ends the process whether or not a progress line is drawn: main
+// subscribes to the signal for the whole run.
+func TestInterruptExits130WithoutProgress(t *testing.T) {
+	interrupt := make(chan os.Signal, 1)
+	exited := make(chan int, 1)
+	block := make(chan struct{})
+	done := make(chan int)
+	var o, e lockedBuf
+	go func() {
+		done <- Run([]string{"--json", "--repo", "example/app"}, Env{
+			Stdout: &o, Stderr: &e, Version: "test", Transport: blockingTransport{block},
+			Interrupt: interrupt, Exit: func(c int) { exited <- c },
+		})
+	}()
+	interrupt <- syscall.SIGINT
+	if code := <-exited; code != 130 {
+		t.Errorf("exit = %d, want 130", code)
+	}
+	if e.String() != "" {
+		t.Errorf("stderr = %q, want nothing", e.String())
+	}
+	close(block)
+	<-done
+}
