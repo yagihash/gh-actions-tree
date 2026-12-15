@@ -1,0 +1,5 @@
+args: [--json, --repo, "a/."]
+expect: usage
+stderr_contains:
+  - "invalid repository"
+requests: 0

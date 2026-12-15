@@ -2,7 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"net/http"
+	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -63,9 +68,108 @@ func TestProgressLeavesNothing(t *testing.T) {
 			if !strings.Contains(errOut2, "Reading dependencies") && c.Expect != "usage" {
 				t.Errorf("no progress line drawn: %q", errOut2)
 			}
+			if c.Expect == "usage" && errOut2 != errOut {
+				t.Errorf("a usage error drew on the progress line: %q", errOut2)
+			}
 			if strings.Contains(errOut, "\x1b") || strings.Contains(errOut, "\r") {
 				t.Errorf("stderr without progress has control characters: %q", errOut)
 			}
 		})
 	}
+}
+
+func progressRun(t *testing.T, env Env) (int, string, string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	env.Stdout, env.Stderr, env.Version = &o, &e, "test"
+	env.Dir = gitRepo(t, &fakeapi.Head{Commit: "2000000000000000000000000000000000000001", Branch: "main"})
+	env.Progress = true
+	env.Tick = make(chan time.Time)
+	env.Transport = fakeapi.New(cliCase(t, "cli-head-branch").Layers(testdata)...)
+	return Run([]string{"--json"}, env), o.String(), e.String()
+}
+
+func cliCase(t *testing.T, name string) fakeapi.Case {
+	t.Helper()
+	cases, err := fakeapi.LoadCases(testdata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no case %s", name)
+	return fakeapi.Case{}
+}
+
+func TestProgressLineIsASCIIWhenTheOutputIs(t *testing.T) {
+	for _, ascii := range []bool{false, true} {
+		_, _, errOut := progressRun(t, Env{ASCII: ascii})
+		first, _, _ := strings.Cut(strings.TrimPrefix(errOut, "\r\x1b[K"), "\r\x1b[K")
+		want := "⠋ Reading dependencies… 0 requests, 0s"
+		if ascii {
+			want = "| Reading dependencies... 0 requests, 0s"
+		}
+		if first != want {
+			t.Errorf("ascii=%v: first frame = %q, want %q", ascii, first, want)
+		}
+		if ascii && strings.ContainsFunc(errOut, func(r rune) bool { return r > 0x7e }) {
+			t.Errorf("non-ASCII character in %q", errOut)
+		}
+	}
+}
+
+func TestInterruptErasesTheLineAndExits130(t *testing.T) {
+	interrupt := make(chan os.Signal, 1)
+	exited := make(chan int, 1)
+	var o bytes.Buffer
+	var e lockedBuf
+	block := make(chan struct{})
+	done := make(chan int)
+	go func() {
+		done <- Run([]string{"--json", "--repo", "example/app"}, Env{
+			Stdout: &o, Stderr: &e, Version: "test", Progress: true, Tick: make(chan time.Time),
+			Transport: blockingTransport{block}, Interrupt: interrupt, Exit: func(c int) { exited <- c },
+		})
+	}()
+	for !strings.Contains(e.String(), "Reading dependencies") {
+		time.Sleep(time.Millisecond)
+	}
+	interrupt <- syscall.SIGINT
+	if code := <-exited; code != 130 {
+		t.Errorf("exit = %d, want 130", code)
+	}
+	if got := visible(e.String()); got != "" {
+		t.Errorf("the screen holds %q after the interrupt", got)
+	}
+	close(block)
+	<-done
+}
+
+// lockedBuf is a buffer that the progress goroutine and the test can use together.
+type lockedBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// blockingTransport holds every request until block is closed.
+type blockingTransport struct{ block chan struct{} }
+
+func (b blockingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	<-b.block
+	return nil, errors.New("closed")
 }

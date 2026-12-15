@@ -1,0 +1,6 @@
+args: [--json]
+repo: "a/b?x"
+expect: usage
+stderr_contains:
+  - "invalid repository"
+requests: 0

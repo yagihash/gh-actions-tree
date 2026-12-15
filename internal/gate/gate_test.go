@@ -12,7 +12,14 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 )
 
-type slow struct{ now, max atomic.Int32 }
+// slow holds every request until MaxInFlight of them have arrived, so the test
+// sees the limit without depending on timing.
+type slow struct {
+	now, max, total atomic.Int32
+	full            chan struct{}
+}
+
+func newSlow() *slow { return &slow{full: make(chan struct{})} }
 
 func (s *slow) Get(string, any) error {
 	n := s.now.Add(1)
@@ -22,13 +29,40 @@ func (s *slow) Get(string, any) error {
 			break
 		}
 	}
-	time.Sleep(5 * time.Millisecond)
+	if s.total.Add(1) == MaxInFlight {
+		close(s.full)
+	}
+	<-s.full
 	s.now.Add(-1)
 	return nil
 }
 
+// clock is a fake clock: sleeping moves it forward and takes no time.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) sleep(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+func withClock(g *Gate) *clock {
+	c := &clock{t: time.Unix(1_000_000, 0)}
+	g.now, g.sleep = c.now, c.sleep
+	return c
+}
+
 func TestAtMostMaxInFlightRequestsAtOnce(t *testing.T) {
-	c := &slow{}
+	c := newSlow()
 	g := New(c)
 	var wg sync.WaitGroup
 	for range 4 * MaxInFlight {
@@ -39,14 +73,66 @@ func TestAtMostMaxInFlightRequestsAtOnce(t *testing.T) {
 	if got := c.max.Load(); got != MaxInFlight {
 		t.Errorf("most requests in flight = %d, want %d", got, MaxInFlight)
 	}
+	if got := c.total.Load(); got != 4*MaxInFlight {
+		t.Errorf("requests sent = %d, want %d", got, 4*MaxInFlight)
+	}
+}
+
+func TestStoppedGateDoesNotWaitOutAPause(t *testing.T) {
+	c := &limited{}
+	g := New(c)
+	withClock(g)
+	slept := 0
+	g.sleep = func(time.Duration) { slept++ }
+	g.pause(30 * time.Second)
+	g.Stop()
+	if err := g.Get("x", nil); !errors.Is(err, ErrStopped) || slept != 0 || c.calls.Load() != 0 {
+		t.Errorf("err = %v, sleeps = %d, requests = %d", err, slept, c.calls.Load())
+	}
+}
+
+func TestStopDuringAPauseSendsNothing(t *testing.T) {
+	c := &limited{}
+	g := New(c)
+	clk := withClock(g)
+	g.pause(30 * time.Second)
+	g.sleep = func(d time.Duration) { clk.sleep(d); g.Stop() }
+	if err := g.Get("x", nil); !errors.Is(err, ErrStopped) || c.calls.Load() != 0 {
+		t.Errorf("err = %v, requests = %d", err, c.calls.Load())
+	}
+}
+
+func TestPauseMadeLongerDuringASleepIsHonoured(t *testing.T) {
+	c := &limited{}
+	g := New(c)
+	clk := withClock(g)
+	g.pause(10 * time.Second)
+	var slept []time.Duration
+	g.sleep = func(d time.Duration) {
+		slept = append(slept, d)
+		if len(slept) == 1 {
+			g.pause(25 * time.Second) // another goroutine met a limit meanwhile
+		}
+		clk.sleep(d)
+	}
+	start := clk.now()
+	if err := g.Get("x", nil); err != nil || c.calls.Load() != 1 {
+		t.Fatalf("err = %v, requests = %d", err, c.calls.Load())
+	}
+	if len(slept) != 2 || slept[0] != 10*time.Second || slept[1] != 15*time.Second {
+		t.Errorf("sleeps = %v, want 10s then 15s", slept)
+	}
+	if got := clk.now().Sub(start); got != 25*time.Second {
+		t.Errorf("request sent after %v, want 25s", got)
+	}
 }
 
 func TestStopSendsNothingMore(t *testing.T) {
-	c := &slow{}
+	c := newSlow()
 	g := New(c)
 	g.Stop()
-	if err := g.Get("x", nil); !errors.Is(err, ErrStopped) || c.max.Load() != 0 {
-		t.Errorf("err = %v, requests sent = %d", err, c.max.Load())
+	if err := g.Get("x", nil); !errors.Is(err, ErrStopped) || c.total.Load() != 0 {
+		t.Errorf("err = %v, requests sent = %d", err, c.total.Load())
 	}
 }
 
@@ -68,8 +154,9 @@ func TestSecondaryLimitPausesAndRetries(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusForbidden} {
 		c := &limited{status: status, headers: http.Header{"Retry-After": {"500"}}, refuse: 2}
 		g := New(c)
+		clk := withClock(g)
 		var slept []time.Duration
-		g.sleep = func(d time.Duration) { slept = append(slept, d) }
+		g.sleep = func(d time.Duration) { slept = append(slept, d); clk.sleep(d) }
 		if err := g.Get("x", nil); err != nil || c.calls.Load() != 3 {
 			t.Fatalf("%d: err = %v, calls = %d, want success on the 3rd", status, err, c.calls.Load())
 		}

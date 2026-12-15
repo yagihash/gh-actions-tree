@@ -17,7 +17,10 @@ const Interval = 100 * time.Millisecond
 // erase moves to the start of the line and clears it.
 const erase = "\r\x1b[K"
 
-var frames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+var (
+	frames      = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	asciiFrames = []string{"|", "/", "-", `\`}
+)
 
 // On reports whether to show the line: only when stderr is a terminal that can
 // redraw a line (TERM=dumb cannot).
@@ -40,6 +43,7 @@ type Spinner struct {
 	w       io.Writer
 	count   *Counter
 	now     func() time.Time
+	ascii   bool
 	start   time.Time
 	frame   int
 	drawn   bool
@@ -49,9 +53,9 @@ type Spinner struct {
 }
 
 // Start draws the first frame and then one on every value of tick. now gives the
-// time used for the elapsed seconds.
-func Start(w io.Writer, count *Counter, tick <-chan time.Time, now func() time.Time) *Spinner {
-	s := &Spinner{w: w, count: count, now: now, start: now(), quit: make(chan struct{}), done: make(chan struct{})}
+// time used for the elapsed seconds. With ascii, the line has only ASCII characters.
+func Start(w io.Writer, count *Counter, tick <-chan time.Time, now func() time.Time, ascii bool) *Spinner {
+	s := &Spinner{w: w, count: count, now: now, ascii: ascii, start: now(), quit: make(chan struct{}), done: make(chan struct{})}
 	s.draw()
 	go func() {
 		defer close(s.done)
@@ -79,7 +83,11 @@ func (s *Spinner) draw() {
 		unit = "request"
 	}
 	secs := int(s.now().Sub(s.start) / time.Second)
-	fmt.Fprintf(s.w, "%s%s Reading dependencies… %d %s, %ds", erase, frames[s.frame%len(frames)], n, unit, secs)
+	fs, dots := frames, "…"
+	if s.ascii {
+		fs, dots = asciiFrames, "..."
+	}
+	fmt.Fprintf(s.w, "%s%s Reading dependencies%s %d %s, %ds", erase, fs[s.frame%len(fs)], dots, n, unit, secs)
 	s.frame++
 	s.drawn = true
 }

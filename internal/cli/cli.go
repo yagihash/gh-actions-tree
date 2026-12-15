@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/yagihash/gh-actions-tree/internal/gate"
 	"github.com/yagihash/gh-actions-tree/internal/licenses"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/progress"
@@ -22,13 +23,16 @@ import (
 // Env is what Run talks to. Tests replace Transport with a fake API.
 type Env struct {
 	Stdout, Stderr io.Writer
-	Color, ASCII   bool              // paint the tree; draw it with ASCII characters
-	Dir            string            // directory whose git repository is "local"
-	Remote         string            // OWNER/NAME of that repository on GitHub; empty means ask git (tests set it)
-	Version        string            // printed by --version
-	Transport      http.RoundTripper // nil means the real network
-	Progress       bool              // draw a progress line on Stderr while reading
-	Tick           <-chan time.Time  // when to redraw it; nil means every progress.Interval
+	Color, ASCII   bool                // paint the tree; draw it with ASCII characters
+	Dir            string              // directory whose git repository is "local"
+	Remote         string              // OWNER/NAME of that repository on GitHub; empty means ask git (tests set it)
+	Version        string              // printed by --version
+	Transport      http.RoundTripper   // nil means the real network
+	Progress       bool                // draw a progress line on Stderr while reading
+	Tick           <-chan time.Time    // when to redraw it; nil means every progress.Interval
+	Getenv         func(string) string // reads GH_REPO; nil means os.Getenv
+	Interrupt      <-chan os.Signal    // an interrupt (SIGINT); with Progress on, the line is erased before Exit(130)
+	Exit           func(int)           // ends the process on an interrupt; nil means os.Exit
 }
 
 // Exit codes.
@@ -36,6 +40,8 @@ const (
 	exitOK      = 0
 	exitFailure = 1
 	exitUsage   = 2
+	// exitInterrupt is 128 + SIGINT, what a shell reports for a process killed by Ctrl-C.
+	exitInterrupt = 130
 )
 
 // Run runs the command and returns the exit code.
@@ -76,31 +82,24 @@ func Run(args []string, env Env) int {
 		return exitUsage
 	}
 
-	// From here on, whatever is written first erases the progress line.
 	var count progress.Counter
-	if env.Progress {
-		tick := env.Tick
-		if tick == nil {
-			t := time.NewTicker(progress.Interval)
-			defer t.Stop()
-			tick = t.C
-		}
-		sp := progress.Start(env.Stderr, &count, tick, time.Now)
-		defer sp.Stop()
-		env.Stdout, env.Stderr = sp.Before(env.Stdout), sp.Before(env.Stderr)
-	}
-
 	repo, explicitRepo, err := resolveRepo(env, *repoFlag)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", output.Clean(err.Error()))
 		return exitUsage
+	}
+	if env.Progress {
+		sp, stop := startProgress(env, &count)
+		defer stop()
+		// From here on, whatever is written first erases the progress line.
+		env.Stdout, env.Stderr = sp.Before(env.Stdout), sp.Before(env.Stderr)
 	}
 	api, err := newClient(env, repo.Host)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}
-	target, err := resolveTarget(api, env.Dir, repo, explicitRepo, *refFlag)
+	target, err := resolveTarget(gate.New(api), env.Dir, repo, explicitRepo, *refFlag)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
@@ -140,19 +139,60 @@ func Run(args []string, env Env) int {
 // resolveRepo tells which repository to read. explicit is true when the user named it
 // (--repo, or GH_REPO as gh does): then the local HEAD says nothing about it.
 func resolveRepo(env Env, flagValue string) (r repository.Repository, explicit bool, err error) {
+	getenv := env.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
 	switch {
 	case flagValue != "":
 		r, err = repository.Parse(flagValue)
-		return r, true, err
-	case os.Getenv("GH_REPO") != "":
-		r, err = repository.Parse(os.Getenv("GH_REPO"))
-		return r, true, err
+		explicit = true
+	case getenv("GH_REPO") != "":
+		r, err = repository.Parse(getenv("GH_REPO"))
+		explicit = true
 	case env.Remote != "":
 		r, err = repository.Parse(env.Remote)
-		return r, false, err
+	default:
+		r, err = repository.Current()
 	}
-	r, err = repository.Current()
-	return r, false, err
+	if err == nil {
+		err = checkRepo(r)
+	}
+	return r, explicit, err
+}
+
+// startProgress draws the progress line on env.Stderr until the returned stop is
+// called. An interrupt erases the line and ends the process with 130, as a process
+// killed by SIGINT does.
+func startProgress(env Env, count *progress.Counter) (*progress.Spinner, func()) {
+	tick := env.Tick
+	stopTicker := func() {}
+	if tick == nil {
+		t := time.NewTicker(progress.Interval)
+		stopTicker = t.Stop
+		tick = t.C
+	}
+	sp := progress.Start(env.Stderr, count, tick, time.Now, env.ASCII)
+	done := make(chan struct{})
+	if env.Interrupt != nil {
+		exit := env.Exit
+		if exit == nil {
+			exit = os.Exit
+		}
+		go func() {
+			select {
+			case <-env.Interrupt:
+				sp.Stop()
+				exit(exitInterrupt)
+			case <-done:
+			}
+		}()
+	}
+	return sp, func() {
+		close(done)
+		sp.Stop()
+		stopTicker()
+	}
 }
 
 // counted counts the requests of the walk.

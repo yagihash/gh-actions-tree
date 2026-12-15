@@ -403,12 +403,14 @@ func (w *Walker) file(repo, commit, p string) file {
 		case "base64":
 			b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", ""))
 			if err != nil {
+				w.c.Stop()
 				return file{state: fileFailed, err: fmt.Errorf("GitHub sent unreadable contents for %s: %w", p, err)}
 			}
 			return file{data: b, state: fileFound}
 		case "none":
 			return file{state: fileTooLarge}
 		}
+		w.c.Stop()
 		return file{state: fileFailed, err: fmt.Errorf("GitHub sent contents of %s in the unknown encoding %q", p, r.Encoding)}
 	})
 }
