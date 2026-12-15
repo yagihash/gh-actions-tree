@@ -144,9 +144,9 @@ func TestRecordsRequestsAndIsRepeatable(t *testing.T) {
 	}
 	get(t, c, "/repos/o/r/contents/a/action.yml?ref="+c1, "")
 	want := []Request{
-		{"GET", "/repos/o/r/commits/main"},
-		{"GET", "/repos/o/r/commits/main"},
-		{"GET", "/repos/o/r/contents/a/action.yml?ref=" + c1},
+		{Method: "GET", Path: "/repos/o/r/commits/main"},
+		{Method: "GET", Path: "/repos/o/r/commits/main"},
+		{Method: "GET", Path: "/repos/o/r/contents/a/action.yml?ref=" + c1},
 	}
 	if got := tr.Requests(); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests = %v, want %v", got, want)
@@ -189,7 +189,7 @@ func TestRepeatedListsEachRepeatedRequestOnce(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		get(t, c, "/repos/o/r/commits/main", "")
 	}
-	want := []Request{{"GET", "/repos/o/r/commits/main"}}
+	want := []Request{{Method: "GET", Path: "/repos/o/r/commits/main"}}
 	if got := tr.Repeated(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Repeated = %v, want %v", got, want)
 	}
