@@ -114,10 +114,10 @@ type scope struct {
 	repo, commit string
 	lock         pin.Lock
 	remote       bool      // inside a followed remote action: ./ is the caller's workspace and cannot be read
-	stack        []fileKey // the action files being followed, outermost first
+	stack        []fileKey // the action and reusable workflow files being followed, outermost first
 }
 
-// maxDepth is how many actions may be nested, as GitHub limits it.
+// maxDepth is how many actions and reusable workflows may be nested, as GitHub limits it.
 const maxDepth = 10
 
 func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {

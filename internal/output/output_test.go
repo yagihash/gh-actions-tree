@@ -141,7 +141,7 @@ func TestUnsafeAndClean(t *testing.T) {
 			t.Errorf("%U is safe", r)
 		}
 	}
-	for _, r := range []rune{' ', 'a', 0xa0, 0xe9, '日'} {
+	for _, r := range []rune{' ', 'a', 0xa0, 0xe9, 'Ω'} {
 		if Unsafe(r) {
 			t.Errorf("%U is unsafe", r)
 		}

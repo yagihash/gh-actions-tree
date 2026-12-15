@@ -194,7 +194,7 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 	switch {
 	case rest == "":
 		b, ok := t.read(path.Join(dir, "repo.json"))
-		if ok && !json.Valid(b) {
+		if ok && !validRepoJSON(b) {
 			return http.StatusInternalServerError, map[string]string{"message": "fakeapi: " + dir + "/repo.json is not valid JSON"}, true
 		}
 		return http.StatusOK, json.RawMessage(b), ok
@@ -325,13 +325,22 @@ func refsError(err error) (int, any, bool) {
 	return http.StatusInternalServerError, map[string]string{"message": err.Error()}, true
 }
 
-// parseRefs reads a refs.yml strictly: an unknown key is an error.
+// validRepoJSON is the one decision on what a repo.json may hold: any valid JSON,
+// which the transport serves as it is.
+func validRepoJSON(b []byte) bool { return json.Valid(b) }
+
+// parseRefs reads a refs.yml strictly: an unknown key or a second YAML document
+// is an error.
 func parseRefs(b []byte) (refs, error) {
 	var r refs
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(&r); err != nil && err != io.EOF {
 		return refs{}, err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return refs{}, fmt.Errorf("refs.yml must hold exactly one YAML document")
 	}
 	return r, nil
 }

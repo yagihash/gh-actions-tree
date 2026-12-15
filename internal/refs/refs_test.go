@@ -117,3 +117,13 @@ func TestAPIFailureIsNotAReasonError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestResolveRejectsASHARefKind(t *testing.T) {
+	r, tr := setup(t, data)
+	if _, err := r.Resolve("o/r", c1, uses.RefSHA, false); err == nil {
+		t.Error("a SHA ref kind must be rejected")
+	}
+	if n := len(tr.Requests()); n != 0 {
+		t.Errorf("%d requests, want 0", n)
+	}
+}

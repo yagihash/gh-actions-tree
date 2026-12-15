@@ -97,6 +97,9 @@ func New(c Getter) *Resolver { return &Resolver{c: c} }
 // ReasonAmbiguous; without it a tag wins and the branch is not looked up.
 func (r *Resolver) Resolve(repo, name string, qual uses.RefKind, strict bool) (Resolved, error) {
 	repo = strings.ToLower(repo)
+	if qual == uses.RefSHA {
+		return Resolved{}, fmt.Errorf("refs: %s@%s is a commit SHA and is not looked up", repo, name)
+	}
 	if !ValidName(name) {
 		return Resolved{}, &Error{repo, output.Clean(name), ReasonBadName}
 	}
@@ -184,7 +187,7 @@ func (r *Resolver) fetch(k key) (string, error) {
 		obj = t.Object
 	}
 	if obj.Type != "commit" || !sha40.MatchString(obj.SHA) {
-		return "", &Error{k.repo, output.Clean(k.name), ReasonNotCommit}
+		return "", &Error{k.repo, k.name, ReasonNotCommit}
 	}
 	return obj.SHA, nil
 }

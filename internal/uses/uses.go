@@ -187,7 +187,10 @@ func qualified(ref string) (string, RefKind) {
 }
 
 // validRef applies the rules of git check-ref-format, and also rejects # and %, so
-// that the ref is safe in an API URL path.
+// that the ref is safe in an API URL path. It also rejects @, which git allows
+// except as "@{" or alone: a second @ in a uses: value is almost always a typo, and
+// no ref worth following needs it, so the stricter rule keeps one @ meaning "here
+// starts the ref".
 func validRef(ref string) bool {
 	if strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".") ||
 		strings.Contains(ref, "..") || strings.Contains(ref, "@{") {

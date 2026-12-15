@@ -288,13 +288,13 @@ func sanitizeDeps(deps []Dependency) []Dependency {
 }
 
 // Encode writes the document as indented JSON (two spaces) and a final newline.
-// A nil workflows or jobs list is written as [].
+// A nil workflows or jobs list is written as []. The Document must have gone through
+// Sanitize: Encode does not clean it again.
 func Encode(w io.Writer, d Document) error {
 	out := struct {
 		SchemaVersion int `json:"schema_version"`
 		Document
 	}{SchemaVersion, d}
-	out.Repository, out.Ref, out.Commit = Clean(d.Repository), d.Ref, d.Commit
 	out.Workflows = append([]Workflow{}, d.Workflows...)
 	for i := range out.Workflows {
 		out.Workflows[i].Jobs = fixJobs(out.Workflows[i].Jobs)
