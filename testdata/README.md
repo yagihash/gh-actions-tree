@@ -22,6 +22,8 @@ testdata/
       files/<40-hex commit>/   the repository's files at that commit
 ```
 
+A repository that has a file `throttle_once` answers its first request with `429` and `Retry-After: 0` (a secondary rate limit that one retry clears); one with `throttle_always` answers every request so. `Transport.Delays(seed, max)` makes responses late by a random time, so tests can run a case with the responses in another order.
+
 A repository that has a file `rate_limited` answers every request with `403 {"message":"API rate limit exceeded"}` and `X-RateLimit-Remaining: 0`.
 
 Directory names under `repos/` are lowercase; the transport lower-cases the
