@@ -498,8 +498,6 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 		if d.Pin == output.PinSHA {
 			dep.VersionComment = u.VersionComment
 		}
-	} else if r.Root == uses.Workspace && sc.remote {
-		return dep, true // the caller's workspace cannot be read
 	}
 	data, st := w.fetch(rep, repo, commit, r.Path)
 	if st != fileFound {
