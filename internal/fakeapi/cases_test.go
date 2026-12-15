@@ -49,15 +49,15 @@ func TestEveryCaseParses(t *testing.T) {
 			for _, e := range checkRepos(filepath.Join(c.Dir, "repos")) {
 				t.Error(e)
 			}
-			// The repository a case reads must be served.
+			// The repository a case reads must be served (a usage case never reads it).
 			for i, a := range c.Args {
-				if a == "--repo" && i+1 < len(c.Args) {
+				if a == "--repo" && i+1 < len(c.Args) && c.Expect != "usage" {
 					resp, err := (&http.Client{Transport: New(c.Layers(testdata)...)}).Get("https://api.github.com/repos/" + c.Args[i+1])
 					if err != nil {
 						t.Fatal(err)
 					}
 					resp.Body.Close()
-					if resp.StatusCode != 200 {
+					if resp.StatusCode != 200 && resp.StatusCode != http.StatusTooManyRequests { // a throttled repository is served too
 						t.Errorf("GET /repos/%s = %d, want 200", c.Args[i+1], resp.StatusCode)
 					}
 				}

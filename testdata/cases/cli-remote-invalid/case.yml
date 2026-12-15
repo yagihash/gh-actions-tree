@@ -1,0 +1,6 @@
+args: [--json]
+remote: "a/b c"
+expect: usage
+stderr_contains:
+  - "invalid repository"
+requests: 0

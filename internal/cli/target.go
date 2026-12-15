@@ -11,6 +11,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/yagihash/gh-actions-tree/internal/gate"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/refs"
 )
@@ -38,7 +39,7 @@ func newClient(env Env, host string) (*api.RESTClient, error) {
 
 // get fetches path into out. A 404 or 422 is errNotFound; any other failure is
 // reported as not being a problem of the dependencies.
-func get(c *api.RESTClient, path string, out any) error {
+func get(c gate.Getter, path string, out any) error {
 	err := c.Get(path, out)
 	var he *api.HTTPError
 	switch {
@@ -51,7 +52,7 @@ func get(c *api.RESTClient, path string, out any) error {
 	}
 }
 
-func commitOf(c *api.RESTClient, repo, ref string) (string, error) {
+func commitOf(c gate.Getter, repo, ref string) (string, error) {
 	var r struct {
 		SHA string `json:"sha"`
 	}
@@ -64,13 +65,24 @@ func commitOf(c *api.RESTClient, repo, ref string) (string, error) {
 	return r.SHA, nil
 }
 
+// ghName is a GitHub owner or repository name: letters, digits, '-', '_' and '.'.
+var ghName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// checkRepo is where a repository named by the user (--repo, GH_REPO, the git
+// remote) is checked. Everything after it trusts the owner and the name.
+func checkRepo(r repository.Repository) error {
+	for _, part := range []string{r.Owner, r.Name} {
+		if !ghName.MatchString(part) || part == "." || part == ".." {
+			return fmt.Errorf("invalid repository %q", r.Owner+"/"+r.Name)
+		}
+	}
+	return nil
+}
+
 // resolveTarget decides which commit to read. Without --repo and --ref that is the
 // local HEAD; with --repo only, the default branch; with --ref, that ref.
-func resolveTarget(c *api.RESTClient, dir string, r repository.Repository, explicitRepo bool, ref string) (Target, error) {
+func resolveTarget(c gate.Getter, dir string, r repository.Repository, explicitRepo bool, ref string) (Target, error) {
 	name := r.Owner + "/" + r.Name
-	if output.HasUnsafe(name) {
-		return Target{}, fmt.Errorf("invalid repository %q", name)
-	}
 	if ref != "" && (strings.HasPrefix(ref, "-") || !refs.ValidName(ref)) {
 		return Target{}, fmt.Errorf("invalid --ref %q", ref)
 	}
@@ -107,7 +119,7 @@ func repoErr(name string, err error) error {
 }
 
 // localHead reads HEAD of the git repository in dir. It is the only local read.
-func localHead(c *api.RESTClient, dir, name string) (Target, error) {
+func localHead(c gate.Getter, dir, name string) (Target, error) {
 	sha, err := git(dir, "rev-parse", "HEAD")
 	if err != nil || !sha40.MatchString(sha) {
 		return Target{}, fmt.Errorf("cannot read the local HEAD (is %s a git repository?): %v", dir, err)

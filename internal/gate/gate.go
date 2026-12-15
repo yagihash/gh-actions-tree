@@ -39,6 +39,7 @@ type Gate struct {
 	sem     chan struct{}
 	stopped atomic.Bool
 	sleep   func(time.Duration)
+	now     func() time.Time
 
 	mu     sync.Mutex
 	resume time.Time // no request is sent before this time
@@ -46,7 +47,7 @@ type Gate struct {
 
 // New returns a Gate that sends its requests through c.
 func New(c Getter) *Gate {
-	return &Gate{c: c, sem: make(chan struct{}, MaxInFlight), sleep: time.Sleep}
+	return &Gate{c: c, sem: make(chan struct{}, MaxInFlight), sleep: time.Sleep, now: time.Now}
 }
 
 // Get sends the request when there is room for it. A secondary rate limit (429, or 403
@@ -55,8 +56,8 @@ func New(c Getter) *Gate {
 // once, with the time it resets added to the error. Other failures are returned as they are.
 func (g *Gate) Get(path string, out any) error {
 	for attempt := 0; ; attempt++ {
-		if d := g.pending(); d > 0 {
-			g.sleep(d)
+		if err := g.waitOut(); err != nil {
+			return err
 		}
 		err := g.send(path, out)
 		wait, secondary := secondaryLimit(err)
@@ -64,6 +65,21 @@ func (g *Gate) Get(path string, out any) error {
 			return withReset(err)
 		}
 		g.pause(wait)
+	}
+}
+
+// waitOut waits until the pause is over. It looks at stopped before every sleep, and at
+// resume again after it, because another goroutine may have made the pause longer.
+func (g *Gate) waitOut() error {
+	for {
+		if g.stopped.Load() {
+			return ErrStopped
+		}
+		d := g.pending()
+		if d <= 0 {
+			return nil
+		}
+		g.sleep(d)
 	}
 }
 
@@ -82,13 +98,13 @@ func (g *Gate) send(path string, out any) error {
 func (g *Gate) pending() time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return time.Until(g.resume)
+	return g.resume.Sub(g.now())
 }
 
 func (g *Gate) pause(d time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if t := time.Now().Add(d); t.After(g.resume) {
+	if t := g.now().Add(d); t.After(g.resume) {
 		g.resume = t
 	}
 }

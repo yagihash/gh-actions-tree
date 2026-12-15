@@ -55,7 +55,7 @@ func TestSpinnerFramesAndErase(t *testing.T) {
 	var c Counter
 	var secs atomic.Int64
 	tick := make(chan time.Time)
-	s := Start(&buf, &c, tick, func() time.Time { return time.Unix(secs.Load(), 0) })
+	s := Start(&buf, &c, tick, func() time.Time { return time.Unix(secs.Load(), 0) }, false)
 
 	// A send returns when the previous draw has finished, so the third send makes
 	// sure that the second frame is drawn; the third frame may or may not be.
@@ -97,7 +97,7 @@ func TestSpinnerFramesAndErase(t *testing.T) {
 func TestBeforeErasesOnFirstWrite(t *testing.T) {
 	var buf bytes.Buffer
 	var c Counter
-	s := Start(&buf, &c, make(chan time.Time), time.Now)
+	s := Start(&buf, &c, make(chan time.Time), time.Now, false)
 	var out bytes.Buffer
 	w := s.Before(&out)
 	if _, err := w.Write([]byte("tree\n")); err != nil {

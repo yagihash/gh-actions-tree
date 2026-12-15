@@ -2,11 +2,13 @@ package walk
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/yagihash/gh-actions-tree/internal/gate"
 )
 
 // listing answers the workflows directory with the given entries and nothing else.
@@ -90,5 +92,27 @@ func TestActionFetchFailureIsNotAlsoAMissingAction(t *testing.T) {
 	})
 	if res.Err == nil || len(res.Problems) != 0 {
 		t.Errorf("err = %v, problems = %q; want only the API error", res.Err, res.Problems)
+	}
+}
+
+// A file that cannot be read fails the run like an API failure does: no more requests are sent.
+func TestUnreadableFileContentsStopTheRun(t *testing.T) {
+	for name, file := range map[string]map[string]string{
+		"bad base64":       {"type": "file", "encoding": "base64", "content": "!!not base64!!"},
+		"unknown encoding": {"type": "file", "encoding": "rot13", "content": "x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(files{
+				".github/workflows":       []map[string]string{{"type": "file", "path": ".github/workflows/a.yml"}},
+				".github/workflows/a.yml": file,
+			})
+			res := w.Walk("o/r", "main", strings.Repeat("a", 40))
+			if res.Err == nil {
+				t.Fatalf("err = nil, problems = %q", res.Problems)
+			}
+			if err := w.c.Get("repos/o/r/contents/x", nil); !errors.Is(err, gate.ErrStopped) {
+				t.Errorf("a request after the failure got %v, want ErrStopped", err)
+			}
+		})
 	}
 }

@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/signal"
 
 	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/yagihash/gh-actions-tree/internal/cli"
@@ -21,8 +22,11 @@ func main() {
 		os.Exit(1)
 	}
 	color, ascii := cli.Detect(os.Getenv)
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
 	os.Exit(cli.Run(os.Args[1:], cli.Env{
 		Color: color, ASCII: ascii, Stdout: os.Stdout, Stderr: os.Stderr, Dir: wd, Version: version,
+		Getenv: os.Getenv, Interrupt: interrupt,
 		Progress: progress.On(term.IsTerminal(os.Stderr), os.Getenv("TERM")),
 	}))
 }

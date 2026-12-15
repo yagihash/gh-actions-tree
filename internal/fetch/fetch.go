@@ -11,6 +11,8 @@ import "sync"
 type Memo[K comparable, V any] struct {
 	mu sync.Mutex
 	m  map[K]*entry[V]
+
+	waiting func() // test hook: called by a caller about to wait for a computation in flight
 }
 
 type entry[V any] struct {
@@ -27,6 +29,9 @@ func (m *Memo[K, V]) Do(k K, fn func() V) V {
 	}
 	if e, ok := m.m[k]; ok {
 		m.mu.Unlock()
+		if m.waiting != nil {
+			m.waiting()
+		}
 		<-e.done
 		return e.val
 	}
