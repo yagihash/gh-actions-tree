@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -23,6 +24,7 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	Color, ASCII   bool              // paint the tree; draw it with ASCII characters
 	Dir            string            // directory whose git repository is "local"
+	Remote         string            // OWNER/NAME of that repository on GitHub; empty means ask git (tests set it)
 	Version        string            // printed by --version
 	Transport      http.RoundTripper // nil means the real network
 	Progress       bool              // draw a progress line on Stderr while reading
@@ -88,9 +90,9 @@ func Run(args []string, env Env) int {
 		env.Stdout, env.Stderr = sp.Before(env.Stdout), sp.Before(env.Stderr)
 	}
 
-	repo, err := resolveRepo(*repoFlag)
+	repo, explicitRepo, err := resolveRepo(env, *repoFlag)
 	if err != nil {
-		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", err)
+		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", output.Clean(err.Error()))
 		return exitUsage
 	}
 	api, err := newClient(env, repo.Host)
@@ -98,7 +100,7 @@ func Run(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}
-	target, err := resolveTarget(api, env.Dir, repo, *repoFlag != "", *refFlag)
+	target, err := resolveTarget(api, env.Dir, repo, explicitRepo, *refFlag)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
@@ -135,11 +137,22 @@ func Run(args []string, env Env) int {
 	return exitOK
 }
 
-func resolveRepo(flagValue string) (repository.Repository, error) {
-	if flagValue != "" {
-		return repository.Parse(flagValue)
+// resolveRepo tells which repository to read. explicit is true when the user named it
+// (--repo, or GH_REPO as gh does): then the local HEAD says nothing about it.
+func resolveRepo(env Env, flagValue string) (r repository.Repository, explicit bool, err error) {
+	switch {
+	case flagValue != "":
+		r, err = repository.Parse(flagValue)
+		return r, true, err
+	case os.Getenv("GH_REPO") != "":
+		r, err = repository.Parse(os.Getenv("GH_REPO"))
+		return r, true, err
+	case env.Remote != "":
+		r, err = repository.Parse(env.Remote)
+		return r, false, err
 	}
-	return repository.Current()
+	r, err = repository.Current()
+	return r, false, err
 }
 
 // counted counts the requests of the walk.

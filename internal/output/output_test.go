@@ -2,6 +2,8 @@ package output
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -171,5 +173,13 @@ func TestEncodeIsDeterministic(t *testing.T) {
 	doc := Document{Repository: "o/r"}
 	if a, b := encodeString(t, doc), encodeString(t, doc); a != b || !strings.Contains(a, `"schema_version": 1`) || !strings.Contains(a, `"workflows": []`) {
 		t.Errorf("a=%s b=%s", a, b)
+	}
+}
+
+func TestCleanErrorKeepsTheCauseAndDropsControlCharacters(t *testing.T) {
+	cause := errors.New("bad \x1b[31m name\n")
+	got := CleanError(fmt.Errorf("wrapped: %w", cause))
+	if got.Error() != "wrapped: bad [31m name\n" || !errors.Is(got, cause) {
+		t.Errorf("got %q", got)
 	}
 }

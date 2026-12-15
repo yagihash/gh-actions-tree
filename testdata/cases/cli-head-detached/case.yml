@@ -1,6 +1,6 @@
 args: [--json]
 expect: json
-repo: example/app
+remote: example/app
 head:
   commit: 2000000000000000000000000000000000000001
 requests: 6

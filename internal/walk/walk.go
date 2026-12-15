@@ -6,6 +6,7 @@ package walk
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -53,10 +54,32 @@ type Walker struct {
 
 type fileKey struct{ repo, commit, path string }
 
+// fileState is what reading a path as a file gave.
+type fileState int
+
+const (
+	fileFound    fileState = iota
+	fileMissing            // 404
+	fileTooLarge           // the contents API does not return files over 1 MB
+	fileNotFile            // a directory, a symlink or a submodule
+	fileFailed             // the API failed; the failure is in rep
+)
+
+// why says what is wrong with a file that was not read.
+func (s fileState) why() string {
+	switch s {
+	case fileTooLarge:
+		return "too large to read (over 1 MB)"
+	case fileNotFile:
+		return "not a regular file"
+	}
+	return "not found"
+}
+
 type file struct {
 	data  []byte
-	found bool
-	err   error // a failure of the API, not a missing file
+	state fileState
+	err   error // a failure of the API, set with fileFailed
 }
 
 // lockResult is what reading a lockfile gave: the lockfile, or why it is unusable.
@@ -98,11 +121,16 @@ type scope struct {
 const maxDepth = 10
 
 func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {
+	var raw json.RawMessage
+	if !w.get(rep, contentsPath(repo, commit, ".github/workflows"), &raw) {
+		return nil // no workflows directory
+	}
 	var list []struct {
 		Type, Path string
 	}
-	if !w.get(rep, contentsPath(repo, commit, ".github/workflows"), &list) {
-		return nil // no workflows directory
+	if err := json.Unmarshal(raw, &list); err != nil {
+		rep.problem(".github/workflows", "not a directory")
+		return nil
 	}
 	var out []string
 	for _, e := range list {
@@ -121,9 +149,11 @@ func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {
 
 func (w *Walker) workflow(rep *report, repo, commit, p string, lock *lockfile.Lockfile) output.Workflow {
 	out := output.Workflow{Path: p, Jobs: []output.Job{}}
-	data, ok := w.fetch(rep, repo, commit, p)
-	if !ok {
-		rep.problem(p, "workflow file not found")
+	data, st := w.fetch(rep, repo, commit, p)
+	if st != fileFound {
+		if st != fileFailed {
+			rep.problem(p, "workflow file %s", st.why())
+		}
 		return out
 	}
 	wf, err := workflow.ParseWorkflow(data)
@@ -250,11 +280,19 @@ func (w *Walker) follow(rep *report, where string, sc scope, repo, commit, dir, 
 	var p string
 	for _, name := range []string{"action.yml", "action.yaml"} {
 		p = path.Join(dir, name)
-		var ok bool
-		if data, ok = w.fetch(rep, repo, commit, p); ok {
+		var st fileState
+		data, st = w.fetch(rep, repo, commit, p)
+		if st == fileFailed {
+			return nil // the failure is reported; "no action.yml" would be wrong
+		}
+		if st == fileFound {
 			break
 		}
 		data = nil
+		if st != fileMissing {
+			rep.problem(where, "%s: %s is %s", written, p, st.why())
+			return nil
+		}
 	}
 	if data == nil {
 		rep.problem(where, "%s: no action.yml or action.yaml in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
@@ -316,8 +354,12 @@ func (w *Walker) lockfileOf(rep *report, repo, commit string) *lockfile.Lockfile
 	key := strings.ToLower(repo) + "@" + commit
 	res := w.locks.Do(key, func() lockResult {
 		f := w.file(repo, commit, lockfile.Path)
-		if !f.found {
+		switch f.state {
+		case fileFound:
+		case fileMissing, fileFailed:
 			return lockResult{err: f.err}
+		default:
+			return lockResult{parseErr: fmt.Errorf("the lockfile is %s", f.state.why())}
 		}
 		l, err := lockfile.Parse(f.data)
 		return lockResult{lock: l, parseErr: err}
@@ -332,27 +374,42 @@ func (w *Walker) lockfileOf(rep *report, repo, commit string) *lockfile.Lockfile
 	return res.lock
 }
 
-// fetch reads one file at a commit (cached). ok is false when it does not exist.
-func (w *Walker) fetch(rep *report, repo, commit, p string) ([]byte, bool) {
+// fetch reads one file at a commit (cached). A failure of the API is reported in rep.
+func (w *Walker) fetch(rep *report, repo, commit, p string) ([]byte, fileState) {
 	f := w.file(repo, commit, p)
-	if f.err != nil {
+	if f.state == fileFailed {
 		rep.fail(f.err)
 	}
-	return f.data, f.found
+	return f.data, f.state
 }
 
 func (w *Walker) file(repo, commit, p string) file {
 	return w.files.Do(fileKey{strings.ToLower(repo), commit, p}, func() file {
+		var raw json.RawMessage
+		ok, err := w.read(contentsPath(repo, commit, p), &raw)
+		if err != nil {
+			return file{state: fileFailed, err: err}
+		}
+		if !ok {
+			return file{state: fileMissing}
+		}
 		var r struct {
 			Type, Encoding, Content string
 		}
-		ok, err := w.read(contentsPath(repo, commit, p), &r)
-		if ok && r.Type == "file" && r.Encoding == "base64" {
-			if b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", "")); err == nil {
-				return file{data: b, found: true}
-			}
+		if json.Unmarshal(raw, &r) != nil || r.Type != "file" { // a directory is a JSON array
+			return file{state: fileNotFile}
 		}
-		return file{err: err}
+		switch r.Encoding {
+		case "base64":
+			b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", ""))
+			if err != nil {
+				return file{state: fileFailed, err: fmt.Errorf("GitHub sent unreadable contents for %s: %w", p, err)}
+			}
+			return file{data: b, state: fileFound}
+		case "none":
+			return file{state: fileTooLarge}
+		}
+		return file{state: fileFailed, err: fmt.Errorf("GitHub sent contents of %s in the unknown encoding %q", p, r.Encoding)}
 	})
 }
 
@@ -421,6 +478,10 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 		Name: strings.Fields(u.Written)[0], Pin: output.PinLocal, Jobs: []output.Job{}}
 	repo, commit := sc.repo, sc.commit
 	if r.Kind == uses.Remote {
+		if r.Path == "" {
+			rep.problem(where, "%s: invalid reusable workflow reference: it needs the path of a workflow file (owner/repo/path/to/workflow.yml@ref)", u.Written)
+			return output.Dependency{}, false
+		}
 		call := pin.Lock{File: sc.lock.File, Parent: &lockfile.Entry{}} // strict, never a hit
 		d, err := pin.Decide(w.res, call, r)
 		if err != nil {
@@ -440,9 +501,11 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 	} else if r.Root == uses.Workspace && sc.remote {
 		return dep, true // the caller's workspace cannot be read
 	}
-	data, ok := w.fetch(rep, repo, commit, r.Path)
-	if !ok {
-		rep.problem(where, "%s: workflow file %s not found in %s@%s", u.Written, r.Path, repo, commit)
+	data, st := w.fetch(rep, repo, commit, r.Path)
+	if st != fileFound {
+		if st != fileFailed {
+			rep.problem(where, "%s: workflow file %s %s in %s@%s", u.Written, r.Path, st.why(), repo, commit)
+		}
 		return output.Dependency{}, false
 	}
 	callee, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, r.Path}, u.Written)

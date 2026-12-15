@@ -83,7 +83,7 @@ func TestCases(t *testing.T) {
 			}
 			ft := fakeapi.New(c.Layers(testdata)...)
 			var stdout, stderr bytes.Buffer
-			code := Run(c.Args, Env{Stdout: &stdout, Stderr: &stderr, Dir: dir, Version: "test", Transport: ft})
+			code := Run(c.Args, Env{Stdout: &stdout, Stderr: &stderr, Dir: dir, Remote: c.Remote, Version: "test", Transport: ft})
 
 			want := map[string]int{"json": 0, "error": 1, "usage": 2}[c.Expect]
 			if code != want {
@@ -112,7 +112,7 @@ func TestCases(t *testing.T) {
 				}
 				// The tree view fails the same way.
 				var o, e bytes.Buffer
-				code := Run(treeArgs(c.Args), Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
+				code := Run(treeArgs(c.Args), Env{Stdout: &o, Stderr: &e, Dir: dir, Remote: c.Remote, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
 				if code != 1 || o.Len() != 0 {
 					t.Errorf("tree view: exit = %d, stdout = %q, want exit 1 and no stdout", code, &o)
 				}
@@ -134,7 +134,7 @@ func TestCases(t *testing.T) {
 			}
 			// Two runs give identical output.
 			var again bytes.Buffer
-			Run(c.Args, Env{Stdout: &again, Stderr: &bytes.Buffer{}, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
+			Run(c.Args, Env{Stdout: &again, Stderr: &bytes.Buffer{}, Dir: dir, Remote: c.Remote, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
 			if again.String() != stdout.String() {
 				t.Errorf("a second run printed different output:\n%s", &again)
 			}
@@ -145,7 +145,7 @@ func TestCases(t *testing.T) {
 			}{{"expected.tree.txt", nil}, {"expected.unpinned.txt", []string{"--unpinned"}}} {
 				var o, e bytes.Buffer
 				args := treeArgs(c.Args, g.extra...)
-				env := Env{Stdout: &o, Stderr: &e, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)}
+				env := Env{Stdout: &o, Stderr: &e, Dir: dir, Remote: c.Remote, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)}
 				if code := Run(args, env); code != 0 {
 					t.Fatalf("%v: exit = %d\n%s", args, code, &e)
 				}
