@@ -2,7 +2,7 @@ name: c
 runs:
   using: composite
   steps:
-    - uses: actions/checkout/sub@v4
+    - uses: actions/checkout/sub@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: actions/cache@v4
     - run: echo hi
       shell: bash
