@@ -20,6 +20,7 @@ jobs:
     outputs:
       workflows: ${{ steps.filter.outputs.workflows }}
       go: ${{ steps.filter.outputs.go }}
+      release: ${{ steps.filter.outputs.release }}
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
 
@@ -56,6 +57,18 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - 'testdata/**'
+              - '.github/workflows/ci.yml'
+            # Only what scripts/build-release-archives.sh builds and checks: all the Go code (what is linked decides the licenses), the module files,
+            # LICENSE, the script itself and the workflows that run it.
+            release:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'LICENSE'
+              - 'internal/licenses/data/**'
+              - 'scripts/build-release-archives.sh'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/tagpr.yml'
 
   check-actions-security:
     needs: changes
@@ -99,11 +112,34 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  # Builds the release files of HEAD as a check (not a release): 9 targets, go-licenses for each, the checksums. Same script as tagpr.yml.
+  release-build:
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - run: scripts/build-release-archives.sh 0.0.0-check
+
   # The one check that a ruleset requires. Every job above is in `needs`: it fails when one of them failed or was cancelled, and passes
   # when they passed or were skipped (no workflow changed). A job added above has to be added here.
   ci-ok:
     if: always()
-    needs: [changes, check-actions-security, test]
+    needs: [changes, check-actions-security, test, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -112,4 +148,4 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           filter-job: changes
-          filter-outputs: workflows go
+          filter-outputs: workflows go release
