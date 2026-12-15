@@ -7,8 +7,12 @@ on:
 
 permissions: {}
 
+# Only one run at a time. One can wait, and a newer run replaces the waiting one. So the push of the release pull request's merge
+# (its merge commit message has "/tagpr-from-") gets a group of its own (the commit SHA); in the shared group a later merge could
+# replace it, and no tag would be made (tagpr tags only when the checked-out commit is the release pull request's merge).
+# Other ways of merging do not show the name, and keep the shared group. workflow_dispatch has no head_commit: the shared group.
 concurrency:
-  group: tagpr
+  group: tagpr-${{ contains(github.event.head_commit.message, '/tagpr-from-') && github.sha || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +28,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # ghmint
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
     steps:
       - id: token
         uses: yagihash/ghmint-action@be57533eef7f69550d06f0c93eede5589158281a # v1.0.0
@@ -59,3 +65,122 @@ jobs:
             exit 0
           fi
           gh api -X POST "repos/${GH_REPO}/pulls/${number}/requested_reviewers" -f 'reviewers[]=yagihash'
+
+  # Only when a tag was made: build the binaries and archives, and put them on the Release that tagpr made as a draft, then publish it.
+  # The Release is immutable once published: assets cannot be added or replaced. So everything is uploaded to the draft first, and
+  # the Release is published once at the end. If a run fails halfway the Release stays a draft: fix and use "Re-run failed jobs"
+  # (only the failed jobs run, with the tag from the tagpr job of the same run; the dist files stay as an artifact of that run).
+  # A re-run after publishing (only the check of the release attestation failed) builds and attests nothing and only verifies
+  # (published assets cannot change, so a rebuild would not match them). A workflow_dispatch run after publishing stops in the tagpr job
+  # (tagpr reports the difference between the published Release and `release = draft`), so it never gets here.
+  #
+  # Two things can be verified:
+  #   - build provenance (actions/attest-build-provenance): this workflow of this repository built the file from this commit
+  #       gh attestation verify <file> --repo yagihash/gh-actions-tree --signer-workflow yagihash/gh-actions-tree/.github/workflows/tagpr.yml
+  #   - release attestation (made when an immutable Release is published): the file is the same as the Release's asset
+  #       gh release verify <tag> --repo yagihash/gh-actions-tree
+  #       gh release verify-asset <tag> <file> --repo yagihash/gh-actions-tree
+  # The steps are in scripts/build-release-archives.sh (a pull request runs it as `release-build` in ci.yml).
+  #
+  # Three jobs, so that each permission is only where it is needed:
+  #   - release-build: runs outside code (go install, the script). contents: read only. No signing (id-token) and no write to the Release,
+  #       so a hijacked build tool cannot sign in this repository's name or change the Release (it can still make bad build output).
+  #   - release-attest: signs and stores the provenance (id-token, attestations). Runs no outside code (downloads the artifact and runs the attest action).
+  #   - release-binaries: uploads and publishes (contents: write) and verifies the release attestation.
+  release-build:
+    needs: tagpr
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout of the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.tagpr.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        env:
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: scripts/build-release-archives.sh "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release-attest:
+    needs: [tagpr, release-build]
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # sign the provenance (Sigstore)
+      attestations: write # store the provenance
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+  release-binaries:
+    needs: [tagpr, release-attest]
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # upload to the draft Release and publish it
+    steps:
+      - id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)" >> "$GITHUB_OUTPUT"
+      - if: steps.state.outputs.draft == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+      # --clobber is for the re-run of a run that failed while the Release was still a draft (uploading twice gives the same assets).
+      - name: Upload to the draft and publish
+        if: steps.state.outputs.draft == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false
+      # The release attestation is made at publishing and may not be visible at once, so retry. Also check that the Release has
+      # all 19 assets (9 raw binaries, 9 archives, the checksums); this is what a re-run after publishing does.
+      - name: Verify the release attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          set -euo pipefail
+          n=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          if [ "$n" -ne 19 ]; then
+            echo "the Release of ${TAG} has ${n} of the 19 expected assets" >&2
+            exit 1
+          fi
+          for _ in 1 2 3 4 5 6; do
+            if gh release verify "$TAG"; then exit 0; fi
+            sleep 10
+          done
+          echo "the release attestation of ${TAG} could not be verified (the Release is published; use 'Re-run failed jobs' to retry only this check: a workflow_dispatch run stops in tagpr)" >&2
+          exit 1
