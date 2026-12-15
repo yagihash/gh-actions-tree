@@ -98,6 +98,12 @@ func TestCases(t *testing.T) {
 			if !reflect.DeepEqual(got, exp) {
 				t.Errorf("output differs from expected.json:\n%s", &stdout)
 			}
+			// Two runs give identical output.
+			var again bytes.Buffer
+			Run(c.Args, Env{Stdout: &again, Stderr: &bytes.Buffer{}, Dir: dir, Version: "test", Transport: fakeapi.New(c.Layers(testdata)...)})
+			if again.String() != stdout.String() {
+				t.Errorf("a second run printed different output:\n%s", &again)
+			}
 		})
 	}
 }

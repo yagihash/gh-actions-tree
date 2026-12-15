@@ -12,6 +12,8 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yagihash/gh-actions-tree/internal/licenses"
+	"github.com/yagihash/gh-actions-tree/internal/output"
+	"github.com/yagihash/gh-actions-tree/internal/walk"
 )
 
 // Env is what Run talks to. Tests replace Transport with a fake API.
@@ -82,9 +84,23 @@ func Run(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}
-	// Reading the dependencies of the target comes in a later change.
-	fmt.Fprintf(env.Stderr, "cannot read the dependencies of %s at %s yet\n", target.Repo, target.Commit)
-	return exitFailure
+	res := walk.New(api).Walk(target.Repo, target.Ref, target.Commit)
+	if res.Err != nil {
+		fmt.Fprintln(env.Stderr, res.Err)
+		return exitFailure
+	}
+	if len(res.Problems) > 0 {
+		fmt.Fprintf(env.Stderr, "cannot follow %d dependencies:\n", len(res.Problems))
+		for _, p := range res.Problems {
+			fmt.Fprintln(env.Stderr, "  "+p)
+		}
+		return exitFailure
+	}
+	if err := output.Encode(env.Stdout, res.Document); err != nil {
+		fmt.Fprintln(env.Stderr, err)
+		return exitFailure
+	}
+	return exitOK
 }
 
 func resolveRepo(flagValue string) (repository.Repository, error) {
