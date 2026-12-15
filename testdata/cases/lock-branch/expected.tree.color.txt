@@ -1,0 +1,4 @@
+[1mexample/app @ main (2000000)[0m
+[2m└── [0m[1m.github/workflows/ci.yml[0m
+[2m    └── [0m[36mjob build[0m
+[2m        └── [0mactions/checkout@main  [32m[lockfile: main][0m

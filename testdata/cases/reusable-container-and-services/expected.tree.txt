@@ -1,0 +1,8 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job call
+        └── ! example/callee/.github/workflows/call.yml@v1  [tag]
+            └── job inner
+                ├── ! alpine:3.19  [tag]
+                ├── ! postgres:16  [tag]
+                └── ! actions/checkout@v4  [tag]

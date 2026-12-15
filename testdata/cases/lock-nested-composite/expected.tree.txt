@@ -1,0 +1,6 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── example/outer@v1  [lockfile: v1]
+            └── example/inner@v1  [lockfile: v1]
+                └── actions/checkout@v4  [lockfile: v4]

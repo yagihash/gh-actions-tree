@@ -1,0 +1,4 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── ghcr.io/o/img:1.2@sha256:abababababababababababababababababababababababababababababababab  [digest]
