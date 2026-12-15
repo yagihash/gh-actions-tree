@@ -39,8 +39,8 @@ func ParseWorkflow(data []byte) (*Workflow, error) {
 		return nil, structure(r, "a workflow needs a jobs mapping")
 	}
 	w := &Workflow{}
-	for i := 0; i+1 < len(jobs.Content); i += 2 {
-		j, err := parseJob(output.Clean(jobs.Content[i].Value), deref(jobs.Content[i+1]))
+	for _, p := range entries(jobs) {
+		j, err := parseJob(output.Clean(p.key.Value), p.value)
 		if err != nil {
 			return nil, err
 		}
@@ -72,9 +72,9 @@ func parseJob(id string, n *yaml.Node) (*Job, error) {
 		if v.Kind != yaml.MappingNode {
 			return nil, structure(v, "services must be a mapping")
 		}
-		for i := 0; i+1 < len(v.Content); i += 2 {
-			id := output.Clean(v.Content[i].Value)
-			img, err := imageOf(deref(v.Content[i+1]), fmt.Sprintf("service %q", id))
+		for _, p := range entries(v) {
+			id := output.Clean(p.key.Value)
+			img, err := imageOf(p.value, fmt.Sprintf("service %q", id))
 			if err != nil {
 				return nil, err
 			}

@@ -5,6 +5,7 @@ package dockerref
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/yagihash/gh-actions-tree/internal/output"
@@ -27,6 +28,7 @@ const (
 	ReasonEmptyTag      Reason = "empty tag"
 	ReasonEmptyName     Reason = "empty image name"
 	ReasonEmptySegment  Reason = "empty path segment in the image name"
+	ReasonBadName       Reason = "the image name must be lowercase path components, with an optional registry host and port"
 	ReasonMissingScheme Reason = "missing docker:// prefix"
 )
 
@@ -50,6 +52,11 @@ type Image struct {
 	Digest   string // sha256:<64 hex>
 	Dynamic  bool
 }
+
+var (
+	componentRE = regexp.MustCompile(`^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*$`)
+	hostRE      = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*(?::[0-9]+)?$`)
+)
 
 // Parse parses a reference that has no docker:// prefix (container, services).
 func Parse(s string) (Image, error) {
@@ -88,6 +95,15 @@ func Parse(s string) (Image, error) {
 	registry := DefaultRegistry
 	if first := segments[0]; len(segments) > 1 && (strings.ContainsAny(first, ".:") || first == "localhost") {
 		registry = first
+		segments = segments[1:]
+		if !hostRE.MatchString(registry) {
+			return Image{}, &Error{Input: s, Reason: ReasonBadName}
+		}
+	}
+	for _, seg := range segments {
+		if !componentRE.MatchString(seg) {
+			return Image{}, &Error{Input: s, Reason: ReasonBadName}
+		}
 	}
 	return Image{Raw: s, Registry: registry, Name: name, Tag: tag, Digest: digest}, nil
 }

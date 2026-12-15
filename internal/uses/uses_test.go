@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/yagihash/gh-actions-tree/internal/dockerref"
 )
 
 const sha = "1000000000000000000000000000000000000001"
@@ -17,6 +19,7 @@ func TestParse(t *testing.T) {
 		{"Actions/Checkout@v4", Uses{Owner: "Actions", Repo: "Checkout", Ref: "v4"}},
 		{"actions/checkout@" + sha, Uses{Owner: "actions", Repo: "checkout", Ref: sha, RefKind: RefSHA}},
 		{"actions/checkout@main", Uses{Owner: "actions", Repo: "checkout", Ref: "main"}},
+		{"actions/checkout@release/v1", Uses{Owner: "actions", Repo: "checkout", Ref: "release/v1"}},
 		{"actions/checkout@feature/x", Uses{Owner: "actions", Repo: "checkout", Ref: "feature/x"}},
 		{"actions/checkout@abc1234", Uses{Owner: "actions", Repo: "checkout", Ref: "abc1234"}},
 		{"actions/checkout@" + strings.Repeat("A", 40), Uses{Owner: "actions", Repo: "checkout", Ref: strings.Repeat("A", 40)}},
@@ -63,6 +66,26 @@ func TestParseErrors(t *testing.T) {
 		{"actions/checkout@", ReasonEmptyRef},
 		{"actions/checkout@refs/tags/", ReasonEmptyRef},
 		{"actions/checkout@refs/heads/", ReasonEmptyRef},
+		{"o/r@a..b", ReasonBadRef},
+		{"o/r@a?", ReasonBadRef},
+		{"o/r@a*", ReasonBadRef},
+		{"o/r@a[b", ReasonBadRef},
+		{"o/r@a\\b", ReasonBadRef},
+		{"o/r@a~1", ReasonBadRef},
+		{"o/r@a^", ReasonBadRef},
+		{"o/r@a:b", ReasonBadRef},
+		{"o/r@a@b", ReasonBadRef},
+		{"o/r@a#b", ReasonBadRef},
+		{"o/r@a%20b", ReasonBadRef},
+		{"o/r@x.lock", ReasonBadRef},
+		{"o/r@a/x.lock", ReasonBadRef},
+		{"o/r@a/", ReasonBadRef},
+		{"o/r@/a", ReasonBadRef},
+		{"o/r@a//b", ReasonBadRef},
+		{"o/r@a/.b", ReasonBadRef},
+		{"o/r@a.", ReasonBadRef},
+		{"o/r@a@{b", ReasonBadRef},
+		{"o/r@refs/tags/a..b", ReasonBadRef},
 		{"checkout@v4", ReasonBadRepository},
 		{"/checkout@v4", ReasonBadRepository},
 		{"a b/c@v1", ReasonBadCharacter},
@@ -141,5 +164,17 @@ func TestAsWritten(t *testing.T) {
 	}
 	if got := AsWritten("a/b@v1", ""); got != "a/b@v1" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestDockerErrorHasItsOwnReason(t *testing.T) {
+	_, err := Parse("docker://alpine@sha256:abc")
+	var e *Error
+	if !errors.As(err, &e) || e.Reason != ReasonDockerImage {
+		t.Fatalf("error = %v", err)
+	}
+	var d *dockerref.Error
+	if !errors.As(err, &d) || d.Reason != dockerref.ReasonBadDigest {
+		t.Errorf("the docker cause must stay available: %v", err)
 	}
 }
