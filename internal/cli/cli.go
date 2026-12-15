@@ -18,6 +18,7 @@ import (
 // Env is what Run talks to. Tests replace Transport with a fake API.
 type Env struct {
 	Stdout, Stderr io.Writer
+	Color, ASCII   bool              // paint the tree; draw it with ASCII characters
 	Dir            string            // directory whose git repository is "local"
 	Version        string            // printed by --version
 	Transport      http.RoundTripper // nil means the real network

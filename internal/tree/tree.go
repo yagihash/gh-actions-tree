@@ -15,7 +15,28 @@ import (
 type Options struct {
 	// ASCII draws the tree with |--, `-- and | instead of box-drawing characters.
 	ASCII bool
+	// Color paints the output with the 8 basic ANSI colors. Removing the escape
+	// sequences gives the same text as without it.
+	Color bool
 }
+
+// painter wraps text in ANSI escape sequences, or leaves it alone when off.
+type painter bool
+
+const reset = "\x1b[0m"
+
+func (p painter) paint(code, text string) string {
+	if !p || text == "" {
+		return text
+	}
+	return "\x1b[" + code + "m" + text + reset
+}
+
+func (p painter) bold(s string) string  { return p.paint("1", s) }
+func (p painter) dim(s string) string   { return p.paint("2", s) }
+func (p painter) red(s string) string   { return p.paint("31", s) }
+func (p painter) green(s string) string { return p.paint("32", s) }
+func (p painter) cyan(s string) string  { return p.paint("36", s) }
 
 type glyphs struct{ branch, last, pipe, blank string }
 
@@ -32,6 +53,7 @@ type node struct {
 
 // Render writes the header and the tree of d to w.
 func Render(w io.Writer, d output.Document, o Options) error {
+	p := painter(o.Color)
 	g := unicodeGlyphs
 	if o.ASCII {
 		g = asciiGlyphs
@@ -41,61 +63,62 @@ func Render(w io.Writer, d output.Document, o Options) error {
 	if len(commit) > 7 {
 		commit = commit[:7]
 	}
-	fmt.Fprintf(&b, "%s @ %s (%s)\n", d.Repository, d.Ref, commit)
+	b.WriteString(p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, commit)) + "\n")
 	if len(d.Workflows) == 0 {
 		b.WriteString("(no workflows)\n")
 	}
 	var roots []node
 	for _, wf := range d.Workflows {
-		roots = append(roots, node{wf.Path, jobNodes(wf.Jobs)})
+		roots = append(roots, node{p.bold(wf.Path), jobNodes(wf.Jobs, p)})
 	}
-	write(&b, roots, "", g)
+	write(&b, roots, "", g, p)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
 
-func write(b *strings.Builder, nodes []node, prefix string, g glyphs) {
+func write(b *strings.Builder, nodes []node, prefix string, g glyphs, p painter) {
 	for i, n := range nodes {
 		last := i == len(nodes)-1
-		b.WriteString(prefix)
 		cont := g.pipe
+		lead := g.branch
 		if last {
-			b.WriteString(g.last)
-			cont = g.blank
-		} else {
-			b.WriteString(g.branch)
+			lead, cont = g.last, g.blank
 		}
+		b.WriteString(p.dim(prefix + lead))
 		b.WriteString(n.text)
 		b.WriteByte('\n')
-		write(b, n.children, prefix+cont, g)
+		write(b, n.children, prefix+cont, g, p)
 	}
 }
 
-func jobNodes(jobs []output.Job) []node {
+func jobNodes(jobs []output.Job, p painter) []node {
 	var ns []node
 	for _, j := range jobs {
-		n := node{text: "job " + j.ID}
+		n := node{text: p.cyan("job " + j.ID)}
 		for _, d := range j.Dependencies {
-			n.children = append(n.children, depNode(d))
+			n.children = append(n.children, depNode(d, p))
 		}
 		ns = append(ns, n)
 	}
 	return ns
 }
 
-func depNode(d output.Dependency) node {
-	text := d.Uses + "  [" + string(d.Pin) + "]"
+func depNode(d output.Dependency, p painter) node {
+	label := "[" + string(d.Pin) + "]"
 	if d.Pin == output.PinLockfile {
-		text = d.Uses + "  [lockfile: " + d.LockedRef + "]"
+		label = "[lockfile: " + d.LockedRef + "]"
 	}
-	if !d.Pin.Pinned() {
-		text = "! " + text
+	var text string
+	if d.Pin.Pinned() {
+		text = d.Uses + "  " + p.green(label)
+	} else {
+		text = p.paint("1;31", "!") + p.red(" "+d.Uses+"  "+label)
 	}
-	n := node{text: text}
+	var kids []node
 	for _, c := range d.Children {
-		n.children = append(n.children, depNode(c))
+		kids = append(kids, depNode(c, p))
 	}
-	return node{text, append(n.children, jobNodes(d.Jobs)...)}
+	return node{text, append(kids, jobNodes(d.Jobs, p)...)}
 }
 
 // Prune keeps the unpinned dependencies and the workflows, jobs and pinned

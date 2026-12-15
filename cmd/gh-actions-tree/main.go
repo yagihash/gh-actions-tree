@@ -13,7 +13,8 @@ var version = "dev"
 
 func main() {
 	wd, _ := os.Getwd()
+	color, ascii := cli.Detect(os.Getenv)
 	os.Exit(cli.Run(os.Args[1:], cli.Env{
-		Stdout: os.Stdout, Stderr: os.Stderr, Dir: wd, Version: version,
+		Color: color, ASCII: ascii, Stdout: os.Stdout, Stderr: os.Stderr, Dir: wd, Version: version,
 	}))
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -180,9 +181,52 @@ func TestCaseDocuments(t *testing.T) {
 			if render(t, tree.Prune(pruned), false) != render(t, pruned, false) {
 				t.Error("Prune is not idempotent")
 			}
+			if ansi.ReplaceAllString(renderColor(t, doc, false), "") != text {
+				t.Error("stripped color output differs from plain output")
+			}
 			if strings.Contains(text, "\x1b") {
 				t.Error("escape in output")
 			}
 		})
+	}
+}
+
+var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func renderColor(t *testing.T, d output.Document, ascii bool) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := tree.Render(&b, d, tree.Options{ASCII: ascii, Color: true}); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestColorEscapes(t *testing.T) {
+	d := output.Document{Repository: "o/r", Ref: "main", Commit: "1234567890",
+		Workflows: []output.Workflow{{Path: "w.yml", Jobs: []output.Job{{ID: "j", Dependencies: []output.Dependency{
+			dep("a/b@sha", output.PinSHA), dep("x/y@v1", output.PinTag)}}}}}}
+	want := "\x1b[1mo/r @ main (1234567)\x1b[0m\n" +
+		"\x1b[2m└── \x1b[0m\x1b[1mw.yml\x1b[0m\n" +
+		"\x1b[2m    └── \x1b[0m\x1b[36mjob j\x1b[0m\n" +
+		"\x1b[2m        ├── \x1b[0ma/b@sha  \x1b[32m[sha]\x1b[0m\n" +
+		"\x1b[2m        └── \x1b[0m\x1b[1;31m!\x1b[0m\x1b[31m x/y@v1  [tag]\x1b[0m\n"
+	if got := renderColor(t, d, false); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestColorOffHasNoEscapes(t *testing.T) {
+	if strings.Contains(render(t, sample(), false), "\x1b") {
+		t.Error("escape in plain output")
+	}
+}
+
+func TestColorStrippedEqualsPlain(t *testing.T) {
+	for _, ascii := range []bool{false, true} {
+		got := ansi.ReplaceAllString(renderColor(t, sample(), ascii), "")
+		if want := render(t, sample(), ascii); got != want {
+			t.Errorf("ascii=%v: stripped color differs from plain\n%s\n%s", ascii, got, want)
+		}
 	}
 }
