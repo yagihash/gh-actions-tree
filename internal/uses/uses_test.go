@@ -2,10 +2,10 @@ package uses
 
 import (
 	"errors"
-
-	"github.com/yagihash/gh-actions-tree/internal/dockerref"
 	"strings"
 	"testing"
+
+	"github.com/yagihash/gh-actions-tree/internal/dockerref"
 )
 
 const sha = "1000000000000000000000000000000000000001"

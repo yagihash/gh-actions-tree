@@ -2,8 +2,10 @@ package workflow
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yagihash/gh-actions-tree/internal/uses"
 )
@@ -238,5 +240,25 @@ jobs:
 	want := "a:node o/base@v1 b:node o/merged@v2 o/own@v3 c:node o/base@v1 d:- o/override@v4"
 	if g := strings.Join(got, " "); g != want {
 		t.Errorf("got  %s\nwant %s", g, want)
+	}
+}
+
+// A wide fan-out of merges must not make the parser slow: each mapping is visited once.
+func TestParseWorkflowMergeFanOutIsFast(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("l0: &l0 {uses: o/r@v1}\n")
+	for i := 1; i <= 12; i++ {
+		b.WriteString("l" + strconv.Itoa(i) + ": &l" + strconv.Itoa(i) + " {<<: [" + strings.Repeat("*l"+strconv.Itoa(i-1)+", ", 10) + "]}\n")
+	}
+	b.WriteString("jobs:\n  a:\n    <<: *l12\n")
+	done := make(chan error, 1)
+	go func() { _, err := ParseWorkflow([]byte(b.String())); done <- err }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("merge keys with a wide fan-out take too long")
 	}
 }
