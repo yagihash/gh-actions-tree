@@ -8,7 +8,6 @@ records every request.
 
 ```
 testdata/
-  pending.txt                  cases that are still expected to fail, one name per line
   shared/repos/...             fake repositories every case can use (actions/checkout, ...)
   cases/<case>/
     case.yml                   what to run and what to expect
@@ -78,8 +77,3 @@ An ambiguous name (both a tag and a branch) is an error whenever the repository 
 read has an `actions.lock`, even if the lockfile has an entry; without a lockfile it is
 a tag. A control character cannot appear in a comment test case, because the YAML
 parser rejects it before the comment is read; stripping is a unit test.
-
-## pending.txt
-
-Lists every case that the program does not pass yet. A task that makes a case pass
-removes its line; the last task deletes the file.

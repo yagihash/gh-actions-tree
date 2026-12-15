@@ -139,7 +139,8 @@ func (w *Walker) job(where string, sc scope, j workflow.Job) []output.Dependency
 		}
 	}
 	if j.Uses != nil {
-		w.problem(where, "%s: reusable workflows are not supported yet", j.Uses.Written)
+		add(w.reusable(where, sc, j.Uses))
+		return deps // a job that calls a workflow has no steps, container or services
 	}
 	if j.Container != nil {
 		add(w.image(where+", container", j.Container, output.SourceContainer))
@@ -221,15 +222,8 @@ func (w *Walker) follow(where string, sc scope, repo, commit, dir, written strin
 		w.problem(where, "%s: no action.yml or action.yaml in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
 		return nil
 	}
-	k := fileKey{strings.ToLower(repo), commit, p}
-	for _, f := range sc.stack {
-		if f == k {
-			w.problem(where, "%s: cycle: %s uses itself again", written, f.repo+"/"+f.path)
-			return nil
-		}
-	}
-	if len(sc.stack) >= maxDepth {
-		w.problem(where, "%s: depth limit of %d exceeded (actions nested too deep)", written, maxDepth)
+	sc, ok := w.enter(where, sc, fileKey{strings.ToLower(repo), commit, p}, written)
+	if !ok {
 		return nil
 	}
 	a, err := workflow.ParseAction(data)
@@ -237,7 +231,6 @@ func (w *Walker) follow(where string, sc scope, repo, commit, dir, written strin
 		w.problem(where, "%s: %s: %v", written, p, err)
 		return nil
 	}
-	sc.stack = append(sc.stack[:len(sc.stack):len(sc.stack)], k)
 	var kids []output.Dependency
 	switch a.Using {
 	case "composite":
@@ -344,4 +337,79 @@ func (w *Walker) fail(err error) {
 	if w.fatal == nil {
 		w.fatal = fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err)
 	}
+}
+
+// enter adds the file k to the files being followed. It is false (and reported) when
+// the file is already being followed (a cycle) or the nesting is too deep.
+func (w *Walker) enter(where string, sc scope, k fileKey, written string) (scope, bool) {
+	for _, f := range sc.stack {
+		if f == k {
+			w.problem(where, "%s: cycle: %s/%s uses itself again", written, f.repo, f.path)
+			return sc, false
+		}
+	}
+	if len(sc.stack) >= maxDepth {
+		w.problem(where, "%s: depth limit of %d exceeded (nested too deep)", written, maxDepth)
+		return sc, false
+	}
+	sc.stack = append(sc.stack[:len(sc.stack):len(sc.stack)], k)
+	return sc, true
+}
+
+// reusable turns a job-level `uses:` into a node whose Jobs are the jobs of the called
+// workflow. The call itself is never pinned by a lockfile: the dependencies of the
+// callee are covered by the lockfile of the repository that holds it.
+func (w *Walker) reusable(where string, sc scope, u *workflow.Use) (output.Dependency, bool) {
+	if u.Err != nil {
+		w.problem(where, "%s: %v", u.Written, u.Err)
+		return output.Dependency{}, false
+	}
+	r := u.Uses
+	if r.Kind == uses.Docker {
+		w.problem(where, "%s: a job cannot use a docker image", u.Written)
+		return output.Dependency{}, false
+	}
+	dep := output.Dependency{Kind: output.KindLocalReusableWorkflow, Source: output.SourceJob, Uses: u.Written,
+		Name: strings.Fields(u.Written)[0], Pin: output.PinLocal, Jobs: []output.Job{}}
+	repo, commit := sc.repo, sc.commit
+	if r.Kind == uses.Remote {
+		call := pin.Lock{File: sc.lock.File, Parent: &lockfile.Entry{}} // strict, never a hit
+		d, err := pin.Decide(w.res, call, r)
+		if err != nil {
+			var re *refs.Error
+			if errors.As(err, &re) {
+				w.problem(where, "%s: %v", u.Written, err)
+			} else {
+				w.fail(err)
+			}
+			return output.Dependency{}, false
+		}
+		repo, commit = r.Owner+"/"+r.Repo, d.Commit
+		dep.Kind, dep.Name, dep.Ref, dep.Commit, dep.Pin = output.KindReusableWorkflow, repo+"/"+r.Path, r.Ref, d.Commit, d.Pin
+		if d.Pin == output.PinSHA {
+			dep.VersionComment = u.VersionComment
+		}
+	} else if r.Root == uses.Workspace && sc.remote {
+		return dep, true // the caller's workspace cannot be read
+	}
+	data, ok := w.fetch(repo, commit, r.Path)
+	if !ok {
+		w.problem(where, "%s: workflow file %s not found in %s@%s", u.Written, r.Path, repo, commit)
+		return output.Dependency{}, false
+	}
+	callee, ok := w.enter(where, sc, fileKey{strings.ToLower(repo), commit, r.Path}, u.Written)
+	if !ok {
+		return output.Dependency{}, false
+	}
+	wf, err := workflow.ParseWorkflow(data)
+	if err != nil {
+		w.problem(where, "%s: %s: %v", u.Written, r.Path, err)
+		return output.Dependency{}, false
+	}
+	callee.repo, callee.commit, callee.remote = repo, commit, repo != sc.repo || commit != sc.commit || sc.remote
+	callee.lock = pin.Lock{File: w.lockfileOf(repo, commit), Workflow: r.Path}
+	for _, j := range wf.Jobs {
+		dep.Jobs = append(dep.Jobs, output.Job{ID: j.ID, Dependencies: w.job(where+" -> "+j.ID, callee, j)})
+	}
+	return dep, true
 }

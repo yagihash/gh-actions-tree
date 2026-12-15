@@ -167,33 +167,3 @@ func TestCheckReposReportsBadData(t *testing.T) {
 		t.Errorf("a missing tree should be fine, got %v", errs)
 	}
 }
-
-// pending.txt lists the cases that are still expected to fail (one name per line).
-func TestPendingListsOnlyRealCases(t *testing.T) {
-	cases, err := LoadCases(testdata)
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := map[string]bool{}
-	for _, c := range cases {
-		known[c.Name] = true
-	}
-	b, err := os.ReadFile(filepath.Join(testdata, "pending.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if !known[line] {
-			t.Errorf("pending.txt names %q, which is not a case", line)
-		}
-		if seen[line] {
-			t.Errorf("pending.txt names %q twice", line)
-		}
-		seen[line] = true
-	}
-}

@@ -15,20 +15,6 @@ import (
 
 const testdata = "../../testdata"
 
-func pending(t *testing.T) map[string]bool {
-	b, err := os.ReadFile(filepath.Join(testdata, "pending.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := map[string]bool{}
-	for _, l := range strings.Split(string(b), "\n") {
-		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
-			m[l] = true
-		}
-	}
-	return m
-}
-
 // gitRepo makes a real git repository whose HEAD is the given commit (the ref
 // files are written directly, so the commit object need not exist).
 func gitRepo(t *testing.T, h *fakeapi.Head) string {
@@ -54,12 +40,8 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skip := pending(t)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			if skip[c.Name] {
-				t.Skip("pending")
-			}
 			if c.Repo != "" {
 				t.Setenv("GH_REPO", c.Repo)
 			}

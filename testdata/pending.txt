@@ -1,8 +1,0 @@
-# Cases that are still expected to fail. A task that makes a case pass removes its line; the last task deletes this file.
-local-reusable-workflow
-lock-callee-repo-lockfile
-lock-reusable-call-not-pinned
-reusable-at-sha
-reusable-at-tag
-reusable-container-and-services
-reusable-nested
