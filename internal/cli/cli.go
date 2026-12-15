@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yagihash/gh-actions-tree/internal/licenses"
 	"github.com/yagihash/gh-actions-tree/internal/output"
+	"github.com/yagihash/gh-actions-tree/internal/progress"
 	"github.com/yagihash/gh-actions-tree/internal/tree"
 	"github.com/yagihash/gh-actions-tree/internal/walk"
 )
@@ -23,6 +25,8 @@ type Env struct {
 	Dir            string            // directory whose git repository is "local"
 	Version        string            // printed by --version
 	Transport      http.RoundTripper // nil means the real network
+	Progress       bool              // draw a progress line on Stderr while reading
+	Tick           <-chan time.Time  // when to redraw it; nil means every progress.Interval
 }
 
 // Exit codes.
@@ -70,6 +74,20 @@ func Run(args []string, env Env) int {
 		return exitUsage
 	}
 
+	// From here on, whatever is written first erases the progress line.
+	var count progress.Counter
+	if env.Progress {
+		tick := env.Tick
+		if tick == nil {
+			t := time.NewTicker(progress.Interval)
+			defer t.Stop()
+			tick = t.C
+		}
+		sp := progress.Start(env.Stderr, &count, tick, time.Now)
+		defer sp.Stop()
+		env.Stdout, env.Stderr = sp.Before(env.Stdout), sp.Before(env.Stderr)
+	}
+
 	repo, err := resolveRepo(*repoFlag)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", err)
@@ -85,7 +103,7 @@ func Run(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
 	}
-	res := walk.New(api).Walk(target.Repo, target.Ref, target.Commit)
+	res := walk.New(counted{api, &count}).Walk(target.Repo, target.Ref, target.Commit)
 	if res.Err != nil {
 		fmt.Fprintln(env.Stderr, res.Err)
 		return exitFailure
@@ -122,4 +140,15 @@ func resolveRepo(flagValue string) (repository.Repository, error) {
 		return repository.Parse(flagValue)
 	}
 	return repository.Current()
+}
+
+// counted counts the requests of the walk.
+type counted struct {
+	g walk.Getter
+	c *progress.Counter
+}
+
+func (c counted) Get(path string, out any) error {
+	c.c.Add()
+	return c.g.Get(path, out)
 }
