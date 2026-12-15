@@ -1,0 +1,2 @@
+This file keeps the go:embed pattern valid in development builds.
+scripts/build-release-archives.sh puts LICENSE and THIRD_PARTY_LICENSES next to it for the build of each release target.

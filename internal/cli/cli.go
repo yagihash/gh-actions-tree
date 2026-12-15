@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/yagihash/gh-actions-tree/internal/licenses"
 )
 
 // Env is what Run talks to. Tests replace Transport with a fake API.
@@ -34,11 +35,11 @@ func Run(args []string, env Env) int {
 	fs := flag.NewFlagSet("gh actions-tree", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	var (
-		asJSON   = fs.Bool("json", false, "print the dependencies as JSON")
-		repoFlag = fs.String("repo", "", "read `OWNER/NAME` instead of the current repository")
-		refFlag  = fs.String("ref", "", "read this branch, tag or commit instead of the default")
-		version  = fs.Bool("version", false, "print the version")
-		licenses = fs.Bool("licenses", false, "print the licenses of the code in this build")
+		asJSON       = fs.Bool("json", false, "print the dependencies as JSON")
+		repoFlag     = fs.String("repo", "", "read `OWNER/NAME` instead of the current repository")
+		refFlag      = fs.String("ref", "", "read this branch, tag or commit instead of the default")
+		version      = fs.Bool("version", false, "print the version")
+		showLicenses = fs.Bool("licenses", false, "print the licenses of the code in this build")
 	)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -50,9 +51,14 @@ func Run(args []string, env Env) int {
 	case *version:
 		fmt.Fprintln(env.Stdout, env.Version)
 		return exitOK
-	case *licenses:
-		fmt.Fprintln(env.Stderr, "licenses: not available in this build")
-		return exitFailure
+	case *showLicenses:
+		text, err := licenses.Text()
+		if err != nil {
+			fmt.Fprintln(env.Stderr, err)
+			return exitFailure
+		}
+		fmt.Fprint(env.Stdout, text)
+		return exitOK
 	case !*asJSON:
 		fmt.Fprintln(env.Stderr, jsonRequired)
 		return exitUsage
