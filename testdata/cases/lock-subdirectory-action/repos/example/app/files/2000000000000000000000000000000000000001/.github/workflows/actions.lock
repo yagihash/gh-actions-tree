@@ -2,9 +2,9 @@
 version: 'v0.0.3'
 workflows:
   .github/workflows/ci.yml:
-    - example/mono/sub/dir@v1
+    - example/mono@v1
 dependencies:
-  example/mono/sub/dir@v1:
+  example/mono@v1:
     ref: v1
     commit: sha1-8000000000000000000000000000000000000001
     owner_id: 1

@@ -1,0 +1,5 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        ├── example/mono/a@v1  [lockfile: v1]
+        └── example/mono/b@v1  [lockfile: v1]
