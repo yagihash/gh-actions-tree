@@ -2,6 +2,8 @@ package lockfile
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,7 +20,7 @@ workflows:
     - actions/checkout@v3.1.0
     - actions/checkout@v3
     - o/r/sub/dir@main
-    - ` + c1 + `-sha
+    - o/shapin@` + c1 + `
     - o/comp@v1
   .github/workflows/empty.yml: []
 dependencies:
@@ -46,6 +48,11 @@ dependencies:
       - o/child@v2
   o/child@v2:
     ref: v2
+    commit: sha1-` + c1 + `
+    owner_id: 1
+    repo_id: 2
+  o/shapin@` + c1 + `:
+    ref: v4.1.0
     commit: sha1-` + c1 + `
     owner_id: 1
     repo_id: 2
@@ -80,6 +87,7 @@ func TestLookup(t *testing.T) {
 		{"owner case folded", ci, "Actions/Checkout@v3", "v3", c1},
 		{"ref is case sensitive", ci, "actions/checkout@V3", "", ""},
 		{"stale: no guessing", ci, "actions/checkout@v3.1", "", ""},
+		{"sha key returns the tag", ci, "o/shapin@" + c1, "v4.1.0", c1},
 		{"subdirectory", ci, "o/r/sub/dir@main", "main", c2},
 		{"entry exists but workflow does not list it", ci, "o/orphan@v1", "", ""},
 		{"other workflow", ".github/workflows/empty.yml", "actions/checkout@v3", "", ""},
@@ -138,6 +146,11 @@ func TestParseErrors(t *testing.T) {
 		{"no prefix", dep(c1), ReasonCommit},
 		{"sha256", dep("sha256:" + c1), ReasonCommit},
 		{"uppercase", dep("sha1-" + strings.ToUpper(strings.Repeat("ab", 20))), ReasonCommit},
+		{"control character in ref", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    ref: \"v1\\e[31m\"\n    commit: sha1-" + c1 + "\n", ReasonControl},
+		{"malformed dependency key", "version: v0.0.3\ndependencies:\n  nonsense:\n    ref: v1\n    commit: sha1-" + c1 + "\n", ReasonKey},
+		{"local dependency key", "version: v0.0.3\ndependencies:\n  ./x:\n    ref: v1\n    commit: sha1-" + c1 + "\n", ReasonKey},
+		{"malformed workflow key", "version: v0.0.3\nworkflows:\n  a.yml:\n    - " + c1 + "-sha\n", ReasonKey},
+		{"malformed uses key", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    ref: v1\n    commit: sha1-" + c1 + "\n    uses:\n      - bad key\n", ReasonKey},
 		{"no ref", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    commit: sha1-" + c1 + "\n", ReasonRef},
 	}
 	for _, tt := range tests {
@@ -156,5 +169,30 @@ func TestParseMinimal(t *testing.T) {
 	}
 	if _, ok := l.Lookup("a", use(t, "o/r@v1")); ok {
 		t.Error("an empty lockfile has no entries")
+	}
+}
+
+// TestTestdataLockfiles checks every actions.lock of the golden cases: each parses,
+// except the known corrupt and future-version fixtures.
+func TestTestdataLockfiles(t *testing.T) {
+	mustFail := map[string]Reason{"lock-corrupt": ReasonSyntax, "lock-future-version": ReasonVersion}
+	paths, err := filepath.Glob("../../testdata/cases/*/repos/*/*/files/*/.github/workflows/actions.lock")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no lockfiles found: %v", err)
+	}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, perr := Parse(data)
+		want, bad := mustFail[strings.Split(filepath.ToSlash(p), "/")[4]]
+		var e *Error
+		switch {
+		case bad && (!errors.As(perr, &e) || e.Reason != want):
+			t.Errorf("%s: error = %v, want reason %q", p, perr, want)
+		case !bad && perr != nil:
+			t.Errorf("%s: %v", p, perr)
+		}
 	}
 }

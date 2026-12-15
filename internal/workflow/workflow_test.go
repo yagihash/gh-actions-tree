@@ -195,3 +195,48 @@ func TestControlCharactersInIDsAreRemoved(t *testing.T) {
 		t.Fatalf("using = %+v, %v", a, err)
 	}
 }
+
+func TestParseWorkflowFollowsMergeKeys(t *testing.T) {
+	src := `defs:
+  base: &base
+    container: node:20
+    steps:
+      - uses: o/base@v1
+  step: &step
+    uses: o/merged@v2
+jobs:
+  a:
+    <<: *base
+  b:
+    <<: *base
+    steps:
+      - <<: *step
+      - uses: o/own@v3
+  c:
+    <<: [*base]
+    runs-on: x
+  d:
+    steps:
+      - <<: *step
+        uses: o/override@v4
+`
+	w, err := ParseWorkflow([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, j := range w.Jobs {
+		c := "-"
+		if j.Container != nil {
+			c = j.Container.Image.Name
+		}
+		got = append(got, j.ID+":"+c)
+		for _, s := range j.Steps {
+			got = append(got, s.Uses.Uses.Owner+"/"+s.Uses.Uses.Repo+"@"+s.Uses.Uses.Ref)
+		}
+	}
+	want := "a:node o/base@v1 b:node o/merged@v2 o/own@v3 c:node o/base@v1 d:- o/override@v4"
+	if g := strings.Join(got, " "); g != want {
+		t.Errorf("got  %s\nwant %s", g, want)
+	}
+}

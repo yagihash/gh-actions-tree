@@ -27,6 +27,8 @@ const (
 	ReasonVersion Reason = "unsupported version"
 	ReasonCommit  Reason = "commit must be sha1-<40 hex characters>"
 	ReasonRef     Reason = "ref is missing"
+	ReasonControl Reason = "ref contains a control character"
+	ReasonKey     Reason = "key must be a remote uses string (owner/repo[/path]@ref)"
 )
 
 // Error is the typed error of a lockfile that cannot be used. A corrupt or
@@ -94,16 +96,35 @@ func Parse(data []byte) (*Lockfile, error) {
 		if d.Ref == "" {
 			return nil, &Error{Reason: ReasonRef, Detail: output.Clean(key)}
 		}
+		if output.Clean(d.Ref) != d.Ref {
+			return nil, &Error{Reason: ReasonControl, Detail: output.Clean(key)}
+		}
+		for _, k := range append([]string{key}, d.Uses...) {
+			if err := checkKey(k); err != nil {
+				return nil, err
+			}
+		}
 		l.deps[key] = Entry{Key: key, Ref: d.Ref, Commit: m[1], Uses: d.Uses}
 	}
 	for wf, keys := range raw.Workflows {
 		set := map[string]bool{}
 		for _, k := range keys {
+			if err := checkKey(k); err != nil {
+				return nil, err
+			}
 			set[k] = true
 		}
 		l.workflows[wf] = set
 	}
 	return l, nil
+}
+
+// checkKey checks that k is a remote uses string.
+func checkKey(k string) error {
+	if u, err := uses.Parse(k); err != nil || u.Kind != uses.Remote {
+		return &Error{Reason: ReasonKey, Detail: output.Clean(k)}
+	}
+	return nil
 }
 
 // Key is the lockfile key of a remote dependency: the uses string with the owner and

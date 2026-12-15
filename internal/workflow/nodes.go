@@ -91,11 +91,57 @@ func deref(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// get returns the value of key in a mapping, or nil.
-func get(m *yaml.Node, key string) *yaml.Node {
+// pair is one key and its value (dereferenced) of a mapping.
+type pair struct{ key, value *yaml.Node }
+
+// entries returns the pairs of a mapping, following YAML merge keys (<<: *anchor, or
+// a list of them). A key written in the mapping itself wins over a merged one, and
+// an earlier merged mapping wins over a later one.
+func entries(m *yaml.Node) []pair {
+	return collect(m, 0)
+}
+
+func collect(m *yaml.Node, depth int) []pair {
+	var out []pair
+	seen := map[string]bool{}
+	var merged []*yaml.Node
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return deref(m.Content[i+1])
+		k, v := m.Content[i], deref(m.Content[i+1])
+		if k.Tag == "!!merge" && k.Kind == yaml.ScalarNode {
+			if v.Kind == yaml.SequenceNode {
+				for _, c := range v.Content {
+					merged = append(merged, deref(c))
+				}
+			} else {
+				merged = append(merged, v)
+			}
+			continue
+		}
+		seen[k.Value] = true
+		out = append(out, pair{k, v})
+	}
+	if depth > 16 { // a merge cycle cannot be written in YAML, but do not trust that
+		return out
+	}
+	for _, mm := range merged {
+		if mm == nil || mm.Kind != yaml.MappingNode {
+			continue
+		}
+		for _, p := range collect(mm, depth+1) {
+			if !seen[p.key.Value] {
+				seen[p.key.Value] = true
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// get returns the value of key in a mapping (following merge keys), or nil.
+func get(m *yaml.Node, key string) *yaml.Node {
+	for _, p := range entries(m) {
+		if p.key.Value == key {
+			return p.value
 		}
 	}
 	return nil

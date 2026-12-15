@@ -50,13 +50,15 @@ const (
 	ReasonBadRepository Reason = "expected owner/repo[/path]@ref"
 	ReasonBadPath       Reason = "the path must not be empty, absolute, or contain .. or empty segments"
 	ReasonLocalRef      Reason = "a local path cannot have an @ref"
+	ReasonBadRef        Reason = "the ref is not a valid git ref name"
+	ReasonDockerImage   Reason = "invalid docker image reference"
 )
 
 // Error is the typed error of every rejected value.
 type Error struct {
 	Input  string // the value as given, cleaned of control characters
 	Reason Reason
-	Docker *dockerref.Error // set when Reason came from the image of a docker:// value
+	Docker *dockerref.Error // the cause when Reason is ReasonDockerImage
 }
 
 func (e *Error) Error() string {
@@ -108,7 +110,7 @@ func Parse(s string) (Uses, error) {
 	case strings.HasPrefix(s, dockerref.Scheme):
 		img, err := dockerref.ParseUses(s)
 		if err != nil {
-			return Uses{}, &Error{Input: clean, Docker: err.(*dockerref.Error)}
+			return Uses{}, &Error{Input: clean, Reason: ReasonDockerImage, Docker: err.(*dockerref.Error)}
 		}
 		return Uses{Kind: Docker, Image: img}, nil
 	case strings.Contains(s, "${{"):
@@ -158,11 +160,15 @@ func parseRemote(s string) (Uses, error) {
 		}
 		u.Path = parts[2]
 	}
-	switch name, kind := qualified(ref); {
+	name, kind := qualified(ref)
+	if name == "" {
+		return Uses{}, &Error{Input: s, Reason: ReasonEmptyRef}
+	}
+	if !validRef(ref) {
+		return Uses{}, &Error{Input: s, Reason: ReasonBadRef}
+	}
+	switch {
 	case kind != RefName:
-		if name == "" {
-			return Uses{}, &Error{Input: s, Reason: ReasonEmptyRef}
-		}
 		u.RefKind = kind
 	case isSHA(ref):
 		u.RefKind = RefSHA
@@ -178,6 +184,26 @@ func qualified(ref string) (string, RefKind) {
 		return n, RefBranch
 	}
 	return ref, RefName
+}
+
+// validRef applies the rules of git check-ref-format, and also rejects # and %, so
+// that the ref is safe in an API URL path.
+func validRef(ref string) bool {
+	if strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".") ||
+		strings.Contains(ref, "..") || strings.Contains(ref, "@{") {
+		return false
+	}
+	for _, r := range ref {
+		if r <= ' ' || r == 0x7f || strings.ContainsRune(`?*[\~^:@#%`, r) {
+			return false
+		}
+	}
+	for _, comp := range strings.Split(ref, "/") {
+		if comp == "" || strings.HasPrefix(comp, ".") || strings.HasSuffix(comp, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 func isSHA(s string) bool {
