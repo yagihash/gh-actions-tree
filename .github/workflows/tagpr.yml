@@ -20,7 +20,7 @@ jobs:
   # tagpr updates CHANGELOG.md in the release pull request (changelog = true in .tagpr).
   #
   # The token comes from ghmint (.github/ghmint/tagpr.rego, ghmint's default App), not GITHUB_TOKEN:
-  #   - CI on a release pull request pushed with GITHUB_TOKEN waits for approval; with the App's token it runs (cage/gate reads ci-ok).
+  #   - CI on a release pull request pushed with GITHUB_TOKEN waits for approval; with the App's token it runs.
   #   - The policy issues it only to main's tagpr.yml running on main (push, workflow_dispatch).
   tagpr:
     runs-on: ubuntu-latest

@@ -1,3 +1,0 @@
-# Known findings are recorded in .github/jactionlint-baseline.json (written by jactionlint --baseline-write).
-# The only one is pull_request_target (dangerous-triggers) in auto-merge.yml: it never checks out or runs the pull request's code.
-baseline: auto
