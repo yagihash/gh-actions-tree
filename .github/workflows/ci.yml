@@ -39,14 +39,14 @@ jobs:
           # A file matches a filter when it matches one of its patterns and none of the ones that start with '!'.
           predicate-quantifier: some-with-excludes
           filters: |
-            # Only what ghalint / jactionlint check (and their settings). Other files under .github/ (CODEOWNERS, release.yml, ...) do not trigger them.
+            # Only what ghalint / arbitre check (and their settings). Other files under .github/ (CODEOWNERS, release.yml, ...) do not trigger them.
             workflows:
               - '.github/workflows/**'
               - '**/action.yml'
               - '**/action.yaml'
-              - '.github/jactionlint.yaml'
-              - '.github/jactionlint.yml'
-              - '.github/jactionlint-baseline.json'
+              - '.github/arbitre.yaml'
+              - '.github/arbitre.yml'
+              - '.github/arbitre-baseline.json'
               - '.ghalint.yaml'
               - '.ghalint.yml'
               - 'ghalint.yaml'
