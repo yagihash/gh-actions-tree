@@ -3,11 +3,11 @@ on: push
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: alpine:3.19
+    container: alpine:3.19@sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1
     services:
       db:
         image: postgres:16
       cache:
         image: redis@sha256:abababababababababababababababababababababababababababababababab
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
