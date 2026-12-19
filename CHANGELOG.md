@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.3.3](https://github.com/yagihash/gh-actions-tree/compare/v0.3.2...v0.3.3) - 2026-12-19
+
+### Dependencies
+- chore(deps): replace actions/attest-build-provenance action with actions/attest v4.2.2 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/45
+### Other changes
+- chore: stop managing this repository with cage by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/41
+- ci: follow the rename of jactionlint to arbitre by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/43
+- Remove cicd-sensor/cicd-sensor-action by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/49
+
 ## [v0.3.2](https://github.com/yagihash/gh-actions-tree/compare/v0.3.1...v0.3.2) - 2026-12-15
 
 ### Bug Fixes
