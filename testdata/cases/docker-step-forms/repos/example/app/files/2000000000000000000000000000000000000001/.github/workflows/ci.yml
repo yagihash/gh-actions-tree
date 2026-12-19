@@ -4,7 +4,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: docker://alpine:3.19
+      - uses: docker://alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       - uses: docker://alpine@sha256:abababababababababababababababababababababababababababababababab # v3.19
       - uses: docker://ghcr.io/o/img:1.2@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
       - uses: docker://alpine

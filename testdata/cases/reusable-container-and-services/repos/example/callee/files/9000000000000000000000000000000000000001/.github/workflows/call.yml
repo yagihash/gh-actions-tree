@@ -3,9 +3,9 @@ on: workflow_call
 jobs:
   inner:
     runs-on: ubuntu-latest
-    container: alpine:3.19
+    container: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     services:
       db:
         image: postgres:16
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
