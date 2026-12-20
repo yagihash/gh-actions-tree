@@ -2,5 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>yagihash/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "testdata/ holds fixtures whose action refs must match the mocked API responses; never update them.",
+      "matchFileNames": ["testdata/**"],
+      "enabled": false
+    }
   ]
 }
