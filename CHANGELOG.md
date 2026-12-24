@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.4.0](https://github.com/yagihash/gh-actions-tree/compare/v0.3.2...v0.4.0) - 2026-12-24
+
+### Bug Fixes
+- Read files as GitHub does, and handle untrusted input safely by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/51
+### Dependencies
+- chore(deps): replace actions/attest-build-provenance action with actions/attest v4.2.2 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/45
+- chore(deps): pin go module directive to 1.27.5 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/44
+- chore(deps): update yagihash/actions action to v0.4.0 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/46
+### Other changes
+- chore: stop managing this repository with cage by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/41
+- ci: follow the rename of jactionlint to arbitre by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/43
+- Remove cicd-sensor/cicd-sensor-action by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/49
+- chore(renovate): stop updating fixtures under testdata/ by @yagihash in https://github.com/yagihash/gh-actions-tree/pull/50
+
 ## [v0.3.2](https://github.com/yagihash/gh-actions-tree/compare/v0.3.1...v0.3.2) - 2026-12-15
 
 ### Bug Fixes
