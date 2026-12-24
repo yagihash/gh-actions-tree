@@ -4,9 +4,9 @@
 package tree
 
 import (
+	"bufio"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/yagihash/gh-actions-tree/internal/output"
 )
@@ -56,85 +56,75 @@ var (
 	asciiGlyphs   = glyphs{"|-- ", "`-- ", "|   ", "    "}
 )
 
-// node is one line of the tree and what hangs under it.
-type node struct {
-	text     string
-	children []node
-}
-
 // Render writes the header and the tree of d to w.
 func Render(w io.Writer, d output.Document, o Options) error {
-	p := painter(o.Color)
-	g := unicodeGlyphs
+	r := &renderer{w: bufio.NewWriter(w), g: unicodeGlyphs, p: painter(o.Color)}
 	if o.ASCII {
-		g = asciiGlyphs
+		r.g = asciiGlyphs
 	}
-	var b strings.Builder
 	commit := []rune(d.Commit)
 	if len(commit) > 7 {
 		commit = commit[:7]
 	}
-	b.WriteString(p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, string(commit))) + "\n")
+	r.w.WriteString(r.p.bold(fmt.Sprintf("%s @ %s (%s)", d.Repository, d.Ref, string(commit))) + "\n")
 	if len(d.Workflows) == 0 {
 		empty := o.Empty
 		if empty == "" {
 			empty = NoWorkflows
 		}
-		b.WriteString(string(empty) + "\n")
+		r.w.WriteString(string(empty) + "\n")
 	}
-	var roots []node
-	for _, wf := range d.Workflows {
-		roots = append(roots, node{p.bold(wf.Path), jobNodes(wf.Jobs, p)})
+	for i, wf := range d.Workflows {
+		r.jobs(r.line("", r.p.bold(wf.Path), i == len(d.Workflows)-1), wf.Jobs)
 	}
-	write(&b, roots, "", g, p)
-	_, err := io.WriteString(w, b.String())
-	return err
+	return r.w.Flush()
 }
 
-func write(b *strings.Builder, nodes []node, prefix string, g glyphs, p painter) {
-	for i, n := range nodes {
-		last := i == len(nodes)-1
-		cont := g.pipe
-		lead := g.branch
-		if last {
-			lead, cont = g.last, g.blank
-		}
-		b.WriteString(p.dim(prefix + lead))
-		b.WriteString(n.text)
-		b.WriteByte('\n')
-		write(b, n.children, prefix+cont, g, p)
+// renderer writes the tree line by line.
+type renderer struct {
+	w *bufio.Writer // it remembers a failed write, and Flush returns it
+	g glyphs
+	p painter
+}
+
+// line writes one line of the tree and returns the prefix of the lines that hang under it.
+// last tells that nothing follows it at its level.
+func (r *renderer) line(prefix, text string, last bool) string {
+	lead, cont := r.g.branch, r.g.pipe
+	if last {
+		lead, cont = r.g.last, r.g.blank
+	}
+	r.w.WriteString(r.p.dim(prefix + lead))
+	r.w.WriteString(text)
+	r.w.WriteByte('\n')
+	return prefix + cont
+}
+
+func (r *renderer) jobs(prefix string, jobs []output.Job) {
+	for i, j := range jobs {
+		r.deps(r.line(prefix, r.p.cyan("job "+j.ID), i == len(jobs)-1), j.Dependencies, false)
 	}
 }
 
-func jobNodes(jobs []output.Job, p painter) []node {
-	var ns []node
-	for _, j := range jobs {
-		n := node{text: p.cyan("job " + j.ID)}
-		for _, d := range j.Dependencies {
-			n.children = append(n.children, depNode(d, p))
-		}
-		ns = append(ns, n)
+// deps writes dependencies and what hangs under them. more tells that something follows
+// the last of them at their level.
+func (r *renderer) deps(prefix string, deps []output.Dependency, more bool) {
+	for i, d := range deps {
+		below := r.line(prefix, r.dep(d), i == len(deps)-1 && !more)
+		r.deps(below, d.Children, len(d.Jobs) > 0)
+		r.jobs(below, d.Jobs)
 	}
-	return ns
 }
 
-func depNode(d output.Dependency, p painter) node {
+func (r *renderer) dep(d output.Dependency) string {
 	label := "[" + string(d.Pin) + "]"
 	if d.Pin == output.PinLockfile {
 		label = "[lockfile: " + d.LockedRef + "]"
 	}
-	var text string
 	if d.Pin.Pinned() {
-		text = d.Uses + "  " + p.green(label)
-	} else {
-		text = p.paint("1;31", "!") + p.red(" "+d.Uses+"  "+label)
+		return d.Uses + "  " + r.p.green(label)
 	}
-	n := node{text: text}
-	for _, c := range d.Children {
-		n.children = append(n.children, depNode(c, p))
-	}
-	n.children = append(n.children, jobNodes(d.Jobs, p)...)
-	return n
+	return r.p.paint("1;31", "!") + r.p.red(" "+d.Uses+"  "+label)
 }
 
 // Prune keeps the unpinned dependencies and the workflows, jobs and pinned

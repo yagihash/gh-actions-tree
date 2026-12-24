@@ -1,9 +1,6 @@
 package workflow
 
 import (
-	"fmt"
-	"sort"
-
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"gopkg.in/yaml.v3"
 )
@@ -19,7 +16,7 @@ type Job struct {
 	Uses      *Use
 	Container *Image
 	Services  []Service // sorted by id
-	Steps     []Step
+	Steps     []Step    // the steps that have a uses, in file order
 }
 
 // Service is a services.<id> entry.
@@ -38,71 +35,14 @@ func ParseWorkflow(data []byte) (*Workflow, error) {
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
 		return nil, structure(r, "a workflow needs a jobs mapping")
 	}
+	p := newParser()
 	w := &Workflow{}
-	for _, p := range entries(jobs) {
-		j, err := parseJob(output.Clean(p.key.Value), p.value)
+	for _, e := range entries(jobs) {
+		j, err := p.job(output.Line(e.key.Value), e.value)
 		if err != nil {
 			return nil, err
 		}
-		w.Jobs = append(w.Jobs, *j)
+		w.Jobs = append(w.Jobs, j)
 	}
 	return w, nil
-}
-
-func parseJob(id string, n *yaml.Node) (*Job, error) {
-	if n.Kind != yaml.MappingNode {
-		return nil, structure(n, "job %q must be a mapping", id)
-	}
-	j := &Job{ID: id}
-	if v := get(n, "uses"); v != nil {
-		sc, err := scalar(v, "uses")
-		if err != nil {
-			return nil, err
-		}
-		j.Uses = newUse(sc)
-	}
-	if v := get(n, "container"); v != nil {
-		img, err := imageOf(v, "container")
-		if err != nil {
-			return nil, err
-		}
-		j.Container = img
-	}
-	if v := get(n, "services"); v != nil {
-		if v.Kind != yaml.MappingNode {
-			return nil, structure(v, "services must be a mapping")
-		}
-		for _, p := range entries(v) {
-			id := output.Clean(p.key.Value)
-			img, err := imageOf(p.value, fmt.Sprintf("service %q", id))
-			if err != nil {
-				return nil, err
-			}
-			j.Services = append(j.Services, Service{ID: id, Image: img})
-		}
-		sort.SliceStable(j.Services, func(a, b int) bool { return j.Services[a].ID < j.Services[b].ID })
-	}
-	s, err := steps(get(n, "steps"))
-	if err != nil {
-		return nil, err
-	}
-	j.Steps = s
-	return j, nil
-}
-
-// imageOf reads the short form (a string) or the long form (a mapping with image).
-// A long form without image gives nil.
-func imageOf(n *yaml.Node, what string) (*Image, error) {
-	if n.Kind == yaml.MappingNode {
-		v := get(n, "image")
-		if v == nil {
-			return nil, nil
-		}
-		n = v
-	}
-	sc, err := scalar(n, what+" image")
-	if err != nil {
-		return nil, err
-	}
-	return newImage(sc, false), nil
 }

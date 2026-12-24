@@ -1,0 +1,6 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        ├── ! example/img@v1  [tag]
+        ├── ! example/img/sub@v1  [tag]
+        └── ./tools/img  [local]

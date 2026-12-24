@@ -1,0 +1,8 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "cannot follow 3 dependencies"
+  - "step 1: ../..@v1: invalid uses \"../..@v1\": expected owner/repo[/path]@ref"
+  - "step 2: example/..@v1: invalid uses \"example/..@v1\": expected owner/repo[/path]@ref"
+  - "step 3: ./../x"
+requests: 5

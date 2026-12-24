@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build \u0023#[error]x",
+          "dependencies": [
+            {
+              "kind": "docker_image",
+              "source": "container",
+              "uses": "node:20 # \u0023#[group]g",
+              "name": "node",
+              "ref": "20",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@1000000000000000000000000000000000000001 # \u0023#[add-mask]s3cret",
+              "name": "actions/checkout",
+              "ref": "1000000000000000000000000000000000000001",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": true,
+              "pin": "sha",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "step",
+              "uses": "docker://alpine:3.19 # ::warning::w",
+              "name": "alpine",
+              "ref": "3.19",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "local_action",
+              "source": "step",
+              "uses": "./tools/#\u0023#[a]",
+              "name": "./tools/#\u0023#[a]",
+              "ref": "",
+              "pinned": true,
+              "pin": "local",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

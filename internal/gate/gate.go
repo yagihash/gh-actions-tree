@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -35,19 +34,24 @@ type Getter interface {
 
 // Gate is a Getter that sends at most MaxInFlight requests at a time. It is safe for concurrent use.
 type Gate struct {
-	c       Getter
-	sem     chan struct{}
-	stopped atomic.Bool
-	sleep   func(time.Duration)
-	now     func() time.Time
+	c     Getter
+	sem   chan struct{}
+	done  chan struct{} // closed by Stop
+	stop  sync.Once
+	sleep func(time.Duration) // the one New sets returns early when the gate stops
+	now   func() time.Time
 
 	mu     sync.Mutex
 	resume time.Time // no request is sent before this time
+
+	queued func() // test hook: called by a request about to wait for a slot
 }
 
 // New returns a Gate that sends its requests through c.
 func New(c Getter) *Gate {
-	return &Gate{c: c, sem: make(chan struct{}, MaxInFlight), sleep: time.Sleep, now: time.Now}
+	g := &Gate{c: c, sem: make(chan struct{}, MaxInFlight), done: make(chan struct{}), now: time.Now}
+	g.sleep = g.wait
+	return g
 }
 
 // Get sends the request when there is room for it. A secondary rate limit (429, or 403
@@ -56,23 +60,63 @@ func New(c Getter) *Gate {
 // once, with the time it resets added to the error. Other failures are returned as they are.
 func (g *Gate) Get(path string, out any) error {
 	for attempt := 0; ; attempt++ {
-		if err := g.waitOut(); err != nil {
-			return err
-		}
-		err := g.send(path, out)
-		wait, secondary := secondaryLimit(err)
-		if !secondary || attempt == MaxRetries {
+		again, err := g.send(path, out, attempt < MaxRetries)
+		if !again {
 			return withReset(err)
 		}
-		g.pause(wait)
 	}
 }
 
-// waitOut waits until the pause is over. It looks at stopped before every sleep, and at
+// send sends the request once, in a slot taken while no pause is in effect. again says
+// that a secondary rate limit refused it and that it is to be sent again. The refusal
+// starts the pause before the slot is given back, so the request that takes the slot
+// next finds the pause.
+func (g *Gate) send(path string, out any, retry bool) (again bool, err error) {
+	if err := g.acquire(); err != nil {
+		return false, err
+	}
+	defer func() { <-g.sem }()
+	err = g.c.Get(path, out)
+	wait, secondary := secondaryLimit(err)
+	if !secondary || !retry {
+		return false, err
+	}
+	g.pause(wait)
+	return true, err
+}
+
+// acquire takes a slot. It looks at the pause before it waits for the slot and again when
+// it has it: a pause may begin while the request waits, and a request that waited must not
+// go out in the middle of it. Then the slot is given back and the pause waited out.
+func (g *Gate) acquire() error {
+	for {
+		if err := g.waitOut(); err != nil {
+			return err
+		}
+		if g.queued != nil {
+			g.queued()
+		}
+		select {
+		case g.sem <- struct{}{}:
+		case <-g.done:
+			return ErrStopped
+		}
+		if g.stopped() {
+			<-g.sem
+			return ErrStopped
+		}
+		if g.pending() <= 0 {
+			return nil
+		}
+		<-g.sem
+	}
+}
+
+// waitOut waits until the pause is over. It looks at the stop before every sleep, and at
 // resume again after it, because another goroutine may have made the pause longer.
 func (g *Gate) waitOut() error {
 	for {
-		if g.stopped.Load() {
+		if g.stopped() {
 			return ErrStopped
 		}
 		d := g.pending()
@@ -83,16 +127,23 @@ func (g *Gate) waitOut() error {
 	}
 }
 
-func (g *Gate) send(path string, out any) error {
-	if g.stopped.Load() {
-		return ErrStopped
+// wait sleeps for d, or until the gate stops.
+func (g *Gate) wait(d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-g.done:
 	}
-	g.sem <- struct{}{}
-	defer func() { <-g.sem }()
-	if g.stopped.Load() {
-		return ErrStopped
+}
+
+func (g *Gate) stopped() bool {
+	select {
+	case <-g.done:
+		return true
+	default:
+		return false
 	}
-	return g.c.Get(path, out)
 }
 
 func (g *Gate) pending() time.Duration {
@@ -142,5 +193,7 @@ func withReset(err error) error {
 	return fmt.Errorf("%w (rate limit resets at %s)", err, time.Unix(reset, 0).UTC().Format(time.RFC3339))
 }
 
-// Stop makes every later Get fail with ErrStopped. Requests already sent are not cancelled.
-func (g *Gate) Stop() { g.stopped.Store(true) }
+// Stop makes every later Get fail with ErrStopped, and ends the waiting of the requests
+// that are paused or wait for a slot: they fail with ErrStopped at once. Requests already
+// sent are not cancelled.
+func (g *Gate) Stop() { g.stop.Do(func() { close(g.done) }) }

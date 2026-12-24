@@ -1,0 +1,10 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/dmca@v1
+      - uses: example/tos@6000000000000000000000000000000000000001
+      - uses: example/void@v1
+      - uses: actions/checkout@v4

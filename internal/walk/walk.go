@@ -1,7 +1,7 @@
 // Package walk reads the dependencies of a repository at one commit: its workflows,
 // their jobs, and what the jobs use. Every failure to follow a dependency is
 // collected with its location instead of stopping the walk; a failure of the API
-// itself (rate limit, 5xx, network) stops it.
+// itself (rate limit, 5xx, network) stops it, and so does a tree that is too large.
 package walk
 
 import (
@@ -9,13 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
-	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/yagihash/gh-actions-tree/internal/apierr"
 	"github.com/yagihash/gh-actions-tree/internal/fetch"
 	"github.com/yagihash/gh-actions-tree/internal/gate"
 	"github.com/yagihash/gh-actions-tree/internal/lockfile"
@@ -31,25 +33,50 @@ type Getter interface {
 	Get(path string, out any) error
 }
 
+// The size a tree may have. A file can use another many times, and that one others, so a
+// few small files can describe a tree of any size; and one long text (a comment, a job id)
+// can be used by every node of it. The limits keep the time and the memory of a walk, and
+// of printing what it found, within bounds. They are far above what the workflows of a
+// repository use.
+const (
+	MaxNodes = 1_000_000 // jobs and dependencies
+	MaxText  = 256 << 20 // bytes of text in them, or in the problems
+)
+
+// ErrTooLarge is the failure of a walk whose tree is over MaxNodes or MaxText.
+var ErrTooLarge = errors.New("the dependency tree is too large")
+
 // Result is what a walk found.
 type Result struct {
 	Document output.Document
 	// Problems are the dependencies that cannot be followed, each with its location.
 	Problems []string
-	// Err is a failure of the GitHub API that is not a problem of the dependencies.
-	// When it is set, the rest of the result is incomplete.
+	// Err is a failure that is not a problem of the dependencies: a failure of the GitHub
+	// API, or ErrTooLarge. When it is set, the rest of the result is incomplete.
 	Err error
 }
 
-// Walker follows dependencies. Every (repository, commit, path) is fetched once.
-// Independent branches of the walk run at the same time, with at most gate.MaxInFlight
-// requests in flight; what each branch finds is merged in source order, so the result
-// is the one a sequential walk gives.
+// Walker follows dependencies, for one walk. A (repository, commit, path) is fetched and
+// parsed once for each way it is read (as a workflow, as an action, as a lockfile), and
+// only what the parsing gives is kept. Independent branches of the walk run at the same
+// time, with at most gate.MaxInFlight requests in flight; what each branch finds is merged
+// in source order, so the result is the one a sequential walk gives.
 type Walker struct {
 	c     *gate.Gate
 	res   *refs.Resolver
-	files fetch.Memo[fileKey, file]
-	locks fetch.Memo[string, lockResult]
+	pool  pool
+	nodes atomic.Int64 // how many jobs and dependencies the tree has so far
+
+	maxNodes int64
+	maxText  int64
+
+	reading chan struct{} // holds a place for every file that is being fetched or parsed
+	parsing sync.Mutex    // held while a file is parsed
+
+	workflows fetch.Memo[fileKey, parsed[*workflow.Workflow]]
+	actions   fetch.Memo[fileKey, parsed[*workflow.Action]]
+	present   fetch.Memo[fileKey, file] // files that are only looked for, not read
+	locks     fetch.Memo[string, lockResult]
 }
 
 type fileKey struct{ repo, commit, path string }
@@ -58,28 +85,39 @@ type fileKey struct{ repo, commit, path string }
 type fileState int
 
 const (
-	fileFound    fileState = iota
-	fileMissing            // 404
-	fileTooLarge           // the contents API does not return files over 1 MB
-	fileNotFile            // a directory, a symlink or a submodule
-	fileFailed             // the API failed; the failure is in rep
+	fileFound       fileState = iota
+	fileMissing               // 404
+	fileTooLarge              // the contents API does not return files over 1 MB
+	fileNotFile               // a directory, a symlink or a submodule
+	fileUnavailable           // GitHub does not serve the repository
+	fileFailed                // the API failed
 )
 
-// why says what is wrong with a file that was not read.
-func (s fileState) why() string {
-	switch s {
+// file is how the reading of a path went.
+type file struct {
+	state  fileState
+	detail string // GitHub's words, with fileUnavailable
+	apiErr error  // the failure of the API, with fileFailed
+}
+
+// why says what is wrong with a file that was not read, in words that follow "is".
+func (f file) why() string {
+	switch f.state {
 	case fileTooLarge:
 		return "too large to read (over 1 MB)"
 	case fileNotFile:
 		return "not a regular file"
+	case fileUnavailable:
+		return "not readable: GitHub does not serve the repository (" + f.detail + ")"
 	}
 	return "not found"
 }
 
-type file struct {
-	data  []byte
-	state fileState
-	err   error // a failure of the API, set with fileFailed
+// parsed is a file and, when it was found, what parsing it gave.
+type parsed[T any] struct {
+	file
+	val      T
+	parseErr error // why the file is not what it is read as
 }
 
 // lockResult is what reading a lockfile gave: the lockfile, or why it is unusable.
@@ -92,7 +130,8 @@ type lockResult struct {
 // New returns a Walker that reads through c.
 func New(c Getter) *Walker {
 	g := gate.New(c)
-	return &Walker{c: g, res: refs.New(g)}
+	return &Walker{c: g, res: refs.New(g), pool: make(pool, maxGoroutines), maxNodes: MaxNodes, maxText: MaxText,
+		reading: make(chan struct{}, gate.MaxInFlight)}
 }
 
 // Walk reads the workflows of repo ("owner/name") at commit. ref is only reported.
@@ -102,34 +141,82 @@ func (w *Walker) Walk(repo, ref, commit string) Result {
 	lock := w.lockfileOf(rep, repo, commit)
 	paths := w.workflowPaths(rep, repo, commit)
 	if rep.err == nil {
-		doc.Workflows = fanOut(rep, len(paths), func(i int, rep *report) output.Workflow {
+		doc.Workflows = fanOut(w.pool, rep, len(paths), func(i int, rep *report) output.Workflow {
 			return w.workflow(rep, repo, commit, paths[i], lock)
 		})
 	}
-	return Result{Document: doc, Problems: rep.problems(), Err: rep.err}
+	// Over maxNodes the walk ended early, so what it found is only a part of the truth.
+	if w.nodes.Load() <= w.maxNodes {
+		problems, ok := rep.problems(w.maxText)
+		// Without a problem, the document is what gets printed.
+		if ok && (rep.err != nil || len(problems) > 0 || doc.TextSize() <= w.maxText) {
+			return Result{Document: doc, Problems: problems, Err: rep.err}
+		}
+	}
+	doc.Workflows = []output.Workflow{}
+	return Result{Document: doc, Err: fmt.Errorf("%w: more than %d jobs and dependencies, or more than %d MB of text in them",
+		ErrTooLarge, w.maxNodes, w.maxText>>20)}
+}
+
+// spend counts n more jobs or dependencies, before they are made. It is false when the
+// tree has too many; then nothing more is followed, and no more requests are sent.
+func (w *Walker) spend(n int) bool {
+	if w.nodes.Add(int64(n)) > w.maxNodes {
+		w.c.Stop()
+		return false
+	}
+	return true
 }
 
 // scope is where a file being read lives, and which lockfile applies to it.
 type scope struct {
 	repo, commit string
 	lock         pin.Lock
-	remote       bool      // inside a followed remote action: ./ is the caller's workspace and cannot be read
-	stack        []fileKey // the action and reusable workflow files being followed, outermost first
+	remote       bool // inside a followed remote action: ./ is the caller's workspace and cannot be read
+	// stack holds the files being followed, outermost first: the reusable workflows and
+	// then the actions, because an action cannot call a workflow.
+	stack     []fileKey
+	workflows int // how many files of stack are reusable workflows
 }
 
-// maxDepth is how many actions and reusable workflows may be nested, as GitHub limits it.
-const maxDepth = 10
+// How deep files may be nested. GitHub counts the two kinds apart: a workflow can have
+// up to nine levels of reusable workflows below it, and the runner takes ten levels of
+// actions in a job. The walk is never stricter than GitHub: what is nested deeper than
+// this does not run there either, and is reported.
+const (
+	maxWorkflowDepth = 10
+	maxActionDepth   = 10
+)
+
+// listingLimit is how many entries of a directory the contents API lists at most.
+const listingLimit = 1000
 
 func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {
+	const dir = ".github/workflows"
+	where := at(dir)
 	var raw json.RawMessage
-	if !w.get(rep, contentsPath(repo, commit, ".github/workflows"), &raw) {
+	f := w.read(contentsPath(repo, commit, dir), &raw)
+	switch f.state {
+	case fileFound:
+	case fileFailed:
+		rep.fail(f.apiErr)
+		return nil
+	case fileUnavailable:
+		rep.problem(where, "the directory is %s", f.why())
+		return nil
+	default:
 		return nil // no workflows directory
 	}
 	var list []struct {
 		Type, Path string
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
-		rep.problem(".github/workflows", "not a directory")
+		rep.problem(where, "not a directory")
+		return nil
+	}
+	if len(list) >= listingLimit {
+		// With a full list, nothing says whether the directory holds more.
+		rep.problem(where, "the directory has %d entries or more, and GitHub lists only the first %d: workflows may be missing", listingLimit, listingLimit)
 		return nil
 	}
 	var out []string
@@ -137,8 +224,8 @@ func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {
 		if e.Type != "file" || !(strings.HasSuffix(e.Path, ".yml") || strings.HasSuffix(e.Path, ".yaml")) {
 			continue
 		}
-		if output.Clean(e.Path) != e.Path {
-			rep.problem("workflow "+e.Path, "the file name contains a control character")
+		if output.HasUnsafe(e.Path) {
+			rep.problem(at("workflow ", e.Path), "the file name contains a control character")
 			continue
 		}
 		out = append(out, e.Path)
@@ -149,33 +236,35 @@ func (w *Walker) workflowPaths(rep *report, repo, commit string) []string {
 
 func (w *Walker) workflow(rep *report, repo, commit, p string, lock *lockfile.Lockfile) output.Workflow {
 	out := output.Workflow{Path: p, Jobs: []output.Job{}}
-	data, st := w.fetch(rep, repo, commit, p)
-	if st != fileFound {
-		if st != fileFailed {
-			rep.problem(p, "workflow file %s", st.why())
-		}
+	wf := load(w, &w.workflows, rep, repo, commit, p, workflow.ParseWorkflow)
+	switch {
+	case wf.state == fileFailed:
+		return out // the failure is reported
+	case wf.state != fileFound:
+		rep.problem(at(p), "the workflow file is %s", wf.why())
 		return out
-	}
-	wf, err := workflow.ParseWorkflow(data)
-	if err != nil {
-		rep.problem(p, "%v", err)
+	case wf.parseErr != nil:
+		rep.problem(at(p), "%v", wf.parseErr)
 		return out
 	}
 	sc := scope{repo: repo, commit: commit, lock: pin.Lock{File: lock, Workflow: p}}
-	out.Jobs = w.jobList(rep, p+", job ", sc, wf.Jobs)
+	out.Jobs = w.jobList(rep, at(p, ", job "), sc, wf.val.Jobs)
 	return out
 }
 
 // jobList walks the jobs at the same time. A job is located by prefix and its ID.
-func (w *Walker) jobList(rep *report, prefix string, sc scope, js []workflow.Job) []output.Job {
-	return fanOut(rep, len(js), func(i int, rep *report) output.Job {
-		return output.Job{ID: js[i].ID, Dependencies: w.job(rep, prefix+js[i].ID, sc, js[i])}
+func (w *Walker) jobList(rep *report, prefix *place, sc scope, js []workflow.Job) []output.Job {
+	if !w.spend(len(js)) {
+		return []output.Job{}
+	}
+	return fanOut(w.pool, rep, len(js), func(i int, rep *report) output.Job {
+		return output.Job{ID: js[i].ID, Dependencies: w.job(rep, prefix.in(js[i].ID), sc, js[i])}
 	})
 }
 
 // job lists the dependencies of a job in the order they are used: the container,
 // the services, then the steps.
-func (w *Walker) job(rep *report, where string, sc scope, j workflow.Job) []output.Dependency {
+func (w *Walker) job(rep *report, where *place, sc scope, j workflow.Job) []output.Dependency {
 	deps := []output.Dependency{}
 	add := func(d output.Dependency, ok bool) {
 		if ok {
@@ -183,26 +272,34 @@ func (w *Walker) job(rep *report, where string, sc scope, j workflow.Job) []outp
 		}
 	}
 	if j.Uses != nil {
-		add(w.reusable(rep, where, sc, j.Uses))
+		if w.spend(1) {
+			add(w.reusable(rep, where, sc, j.Uses))
+		}
 		return deps // a job that calls a workflow has no steps, container or services
 	}
+	n := len(j.Steps)
 	if j.Container != nil {
-		add(w.image(rep, where+", container", j.Container, output.SourceContainer))
+		n++
 	}
 	for _, s := range j.Services {
 		if s.Image != nil {
-			add(w.image(rep, where+", service "+s.ID, s.Image, output.SourceService))
+			n++
 		}
 	}
-	var steps []int
-	for i, s := range j.Steps {
-		if s.Uses != nil {
-			steps = append(steps, i)
+	if !w.spend(n) {
+		return deps
+	}
+	if j.Container != nil {
+		add(w.image(rep, where.in(", container"), j.Container, output.SourceContainer))
+	}
+	for _, s := range j.Services {
+		if s.Image != nil {
+			add(w.image(rep, where.in(", service ", s.ID), s.Image, output.SourceService))
 		}
 	}
-	nodes := fanOut(rep, len(steps), func(k int, rep *report) node {
-		i := steps[k]
-		return nodeOf(w.use(rep, fmt.Sprintf("%s, step %d", where, i+1), sc, j.Steps[i].Uses, output.SourceStep))
+	nodes := fanOut(w.pool, rep, len(j.Steps), func(i int, rep *report) node {
+		s := j.Steps[i]
+		return nodeOf(w.use(rep, where.in(", step ", strconv.Itoa(s.Number)), sc, s.Uses, output.SourceStep))
 	})
 	return append(deps, found(nodes)...)
 }
@@ -227,7 +324,7 @@ func found(nodes []node) []output.Dependency {
 }
 
 // use turns a `uses:` value into a dependency node. ok is false when it cannot be followed.
-func (w *Walker) use(rep *report, where string, sc scope, u *workflow.Use, src output.Source) (output.Dependency, bool) {
+func (w *Walker) use(rep *report, where *place, sc scope, u *workflow.Use, src output.Source) (output.Dependency, bool) {
 	if u.Err != nil {
 		rep.problem(where, "%s: %v", u.Written, u.Err)
 		return output.Dependency{}, false
@@ -236,8 +333,7 @@ func (w *Walker) use(rep *report, where string, sc scope, u *workflow.Use, src o
 	case uses.Docker:
 		return w.image(rep, where, &workflow.Image{Written: u.Written, VersionComment: u.VersionComment, Image: u.Uses.Image}, src)
 	case uses.Local:
-		name := strings.Fields(u.Written)[0]
-		dep := output.Dependency{Kind: output.KindLocalAction, Source: src, Uses: u.Written, Name: name, Pin: output.PinLocal}
+		dep := output.Dependency{Kind: output.KindLocalAction, Source: src, Uses: u.Written, Name: u.Name, Pin: output.PinLocal}
 		if u.Uses.Root == uses.Workspace && sc.remote {
 			return dep, true // the caller's workspace
 		}
@@ -247,25 +343,16 @@ func (w *Walker) use(rep *report, where string, sc scope, u *workflow.Use, src o
 	r := u.Uses
 	d, err := pin.Decide(w.res, sc.lock, r)
 	if err != nil {
-		var re *refs.Error
-		if errors.As(err, &re) {
-			rep.problem(where, "%s: %v", u.Written, err)
-		} else {
-			w.failRun(rep, err)
-		}
+		w.refFailed(rep, where, u, err)
 		return output.Dependency{}, false
 	}
-	name := r.Owner + "/" + r.Repo
-	if r.Path != "" {
-		name += "/" + r.Path
-	}
-	dep := output.Dependency{Kind: output.KindAction, Source: src, Uses: u.Written, Name: name, Ref: r.Ref,
+	dep := output.Dependency{Kind: output.KindAction, Source: src, Uses: u.Written, Name: u.Name, Ref: r.Ref,
 		Commit: d.Commit, LockedRef: d.LockedRef, Pin: d.Pin}
 	if d.Pin == output.PinSHA {
 		dep.VersionComment = u.VersionComment
 	}
 	entry, _ := sc.lock.Entry(r) // empty when nothing locks it: its children stay unlocked
-	child := scope{repo: r.Owner + "/" + r.Repo, commit: d.Commit, remote: true, stack: sc.stack,
+	child := scope{repo: r.Owner + "/" + r.Repo, commit: d.Commit, remote: true, stack: sc.stack, workflows: sc.workflows,
 		lock: pin.Lock{File: sc.lock.File, Workflow: sc.lock.Workflow, Parent: &entry}}
 	if sc.lock.File == nil {
 		child.lock = pin.Lock{}
@@ -274,64 +361,96 @@ func (w *Walker) use(rep *report, where string, sc scope, u *workflow.Use, src o
 	return dep, true
 }
 
+// refFailed reports why the ref of u was not resolved: a problem of the dependency when
+// the failure is about the ref, a failure of the run when it is not.
+func (w *Walker) refFailed(rep *report, where *place, u *workflow.Use, err error) {
+	var re *refs.Error
+	if errors.As(err, &re) {
+		rep.problem(where, "%s: %v", u.Written, err)
+		return
+	}
+	w.c.Stop()
+	rep.fail(err)
+}
+
 // follow reads the action in dir of repo at commit and returns what it uses.
-func (w *Walker) follow(rep *report, where string, sc scope, repo, commit, dir, written string) []output.Dependency {
-	var data []byte
+func (w *Walker) follow(rep *report, where *place, sc scope, repo, commit, dir, written string) []output.Dependency {
+	var act parsed[*workflow.Action]
 	var p string
 	for _, name := range []string{"action.yml", "action.yaml"} {
 		p = path.Join(dir, name)
-		var st fileState
-		data, st = w.fetch(rep, repo, commit, p)
-		if st == fileFailed {
-			return nil // the failure is reported; "no action.yml" would be wrong
-		}
-		if st == fileFound {
+		if act = load(w, &w.actions, rep, repo, commit, p, workflow.ParseAction); act.state != fileMissing {
 			break
 		}
-		data = nil
-		if st != fileMissing {
-			rep.problem(where, "%s: %s is %s", written, p, st.why())
-			return nil
-		}
 	}
-	if data == nil {
-		rep.problem(where, "%s: no action.yml or action.yaml in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
+	switch act.state {
+	case fileFound:
+	case fileFailed:
+		return nil // the failure is reported; "no action.yml" would be wrong
+	case fileMissing:
+		w.dockerfileAction(rep, where, sc, repo, commit, dir, written)
+		return nil
+	default:
+		rep.problem(where, "%s: %s is %s", written, p, act.why())
 		return nil
 	}
-	sc, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, p}, written)
+	sc, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, p}, written, false)
 	if !ok {
 		return nil
 	}
-	a, err := workflow.ParseAction(data)
-	if err != nil {
-		rep.problem(where, "%s: %s: %v", written, p, err)
+	if act.parseErr != nil {
+		rep.problem(where, "%s: %s: %v", written, p, act.parseErr)
 		return nil
 	}
-	var kids []output.Dependency
+	a := act.val
 	switch a.Using {
-	case "composite":
-		var steps []int
-		for i, s := range a.Steps {
-			if s.Uses != nil {
-				steps = append(steps, i)
-			}
+	case workflow.UsingComposite:
+		if !w.spend(len(a.Steps)) {
+			return nil
 		}
-		kids = found(fanOut(rep, len(steps), func(k int, rep *report) node {
-			i := steps[k]
-			return nodeOf(w.use(rep, fmt.Sprintf("%s -> %s step %d", where, written, i+1), sc, a.Steps[i].Uses, output.SourceStep))
+		inside := where.in(" -> ", written)
+		return found(fanOut(w.pool, rep, len(a.Steps), func(i int, rep *report) node {
+			s := a.Steps[i]
+			return nodeOf(w.use(rep, inside.in(" step ", strconv.Itoa(s.Number)), sc, s.Uses, output.SourceStep))
 		}))
-	case "docker":
-		if a.Image != nil {
-			if d, ok := w.image(rep, where+" -> "+written, a.Image, output.SourceRunsImage); ok {
-				kids = append(kids, d)
+	case workflow.UsingDocker:
+		if a.Image != nil && w.spend(1) {
+			if d, ok := w.image(rep, where.in(" -> ", written), a.Image, output.SourceRunsImage); ok {
+				return []output.Dependency{d}
 			}
 		}
 	}
-	return kids
+	return nil
+}
+
+// dockerfileAction handles a directory that has no action.yml and no action.yaml. GitHub
+// then takes a Dockerfile in it (or a dockerfile) as a docker action; it has nothing the
+// walk can follow. A directory without one is not an action, and is reported.
+func (w *Walker) dockerfileAction(rep *report, where *place, sc scope, repo, commit, dir, written string) {
+	for _, name := range []string{"Dockerfile", "dockerfile"} {
+		p := path.Join(dir, name)
+		k := fileKey{strings.ToLower(repo), commit, p}
+		f := w.present.Do(k, func() file {
+			_, f := w.readFile(repo, commit, p)
+			return f
+		})
+		switch f.state {
+		case fileFound, fileTooLarge:
+			w.enter(rep, where, sc, k, written, false) // it counts for the depth like any action
+			return
+		case fileFailed:
+			rep.fail(f.apiErr)
+			return
+		case fileUnavailable:
+			rep.problem(where, "%s: %s is %s", written, p, f.why())
+			return
+		}
+	}
+	rep.problem(where, "%s: no action.yml, action.yaml or Dockerfile in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
 }
 
 // image turns an image reference into a dependency node.
-func (w *Walker) image(rep *report, where string, img *workflow.Image, src output.Source) (output.Dependency, bool) {
+func (w *Walker) image(rep *report, where *place, img *workflow.Image, src output.Source) (output.Dependency, bool) {
 	if img.Err != nil {
 		rep.problem(where, "%s: %v", img.Written, img.Err)
 		return output.Dependency{}, false
@@ -352,67 +471,80 @@ func (w *Walker) image(rep *report, where string, img *workflow.Image, src outpu
 // A branch that uses an unusable lockfile reports it; the merge keeps the first report.
 func (w *Walker) lockfileOf(rep *report, repo, commit string) *lockfile.Lockfile {
 	key := strings.ToLower(repo) + "@" + commit
-	res := w.locks.Do(key, func() lockResult {
-		f := w.file(repo, commit, lockfile.Path)
+	res := w.locks.Do(key, func() (out lockResult) {
+		f := w.parseFile(repo, commit, lockfile.Path, func(data []byte) { out.lock, out.parseErr = lockfile.Parse(data) })
 		switch f.state {
-		case fileFound:
-		case fileMissing, fileFailed:
-			return lockResult{err: f.err}
+		case fileFound, fileMissing:
+		case fileFailed:
+			out.err = f.apiErr
 		default:
-			return lockResult{parseErr: fmt.Errorf("the lockfile is %s", f.state.why())}
+			out.parseErr = fmt.Errorf("the lockfile is %s", f.why())
 		}
-		l, err := lockfile.Parse(f.data)
-		return lockResult{lock: l, parseErr: err}
+		return out
 	})
 	if res.err != nil {
 		rep.fail(res.err)
 	}
 	if res.parseErr != nil {
-		rep.onceProblem(key, repo+" "+lockfile.Path, "%v", res.parseErr)
+		rep.onceProblem(key, at(repo, " ", lockfile.Path), "%v", res.parseErr)
 		return nil
 	}
 	return res.lock
 }
 
-// fetch reads one file at a commit (cached). A failure of the API is reported in rep.
-func (w *Walker) fetch(rep *report, repo, commit, p string) ([]byte, fileState) {
-	f := w.file(repo, commit, p)
+// load reads the file p of repo at commit and parses it, once for all the uses of the
+// file: m remembers what parse gave, not the text. A failure of the API is reported in rep.
+func load[T any](w *Walker, m *fetch.Memo[fileKey, parsed[T]], rep *report, repo, commit, p string, parse func([]byte) (T, error)) parsed[T] {
+	f := m.Do(fileKey{strings.ToLower(repo), commit, p}, func() (out parsed[T]) {
+		out.file = w.parseFile(repo, commit, p, func(data []byte) { out.val, out.parseErr = parse(data) })
+		return out
+	})
 	if f.state == fileFailed {
-		rep.fail(f.err)
+		rep.fail(f.apiErr)
 	}
-	return f.data, f.state
+	return f
 }
 
-func (w *Walker) file(repo, commit, p string) file {
-	return w.files.Do(fileKey{strings.ToLower(repo), commit, p}, func() file {
-		var raw json.RawMessage
-		ok, err := w.read(contentsPath(repo, commit, p), &raw)
+// parseFile reads one file at a commit and, when it is found, calls parse with its text.
+// While a file is parsed it takes about a hundred times its size in memory, so one is parsed
+// at a time, and no more are fetched meanwhile than there can be requests in flight.
+func (w *Walker) parseFile(repo, commit, p string, parse func(data []byte)) file {
+	w.reading <- struct{}{}
+	defer func() { <-w.reading }()
+	data, f := w.readFile(repo, commit, p)
+	if f.state == fileFound {
+		w.parsing.Lock()
+		defer w.parsing.Unlock()
+		parse(data)
+	}
+	return f
+}
+
+// readFile reads one file at a commit. The data is set only with fileFound.
+func (w *Walker) readFile(repo, commit, p string) ([]byte, file) {
+	var raw json.RawMessage
+	if f := w.read(contentsPath(repo, commit, p), &raw); f.state != fileFound {
+		return nil, f
+	}
+	var r struct {
+		Type, Encoding, Content string
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Type != "file" { // a directory is a JSON array
+		return nil, file{state: fileNotFile}
+	}
+	switch r.Encoding {
+	case "base64":
+		b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", ""))
 		if err != nil {
-			return file{state: fileFailed, err: err}
+			w.c.Stop()
+			return nil, file{state: fileFailed, apiErr: fmt.Errorf("GitHub sent unreadable contents for %s: %w", p, err)}
 		}
-		if !ok {
-			return file{state: fileMissing}
-		}
-		var r struct {
-			Type, Encoding, Content string
-		}
-		if json.Unmarshal(raw, &r) != nil || r.Type != "file" { // a directory is a JSON array
-			return file{state: fileNotFile}
-		}
-		switch r.Encoding {
-		case "base64":
-			b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(r.Content, "\n", ""))
-			if err != nil {
-				w.c.Stop()
-				return file{state: fileFailed, err: fmt.Errorf("GitHub sent unreadable contents for %s: %w", p, err)}
-			}
-			return file{data: b, state: fileFound}
-		case "none":
-			return file{state: fileTooLarge}
-		}
-		w.c.Stop()
-		return file{state: fileFailed, err: fmt.Errorf("GitHub sent contents of %s in the unknown encoding %q", p, r.Encoding)}
-	})
+		return b, file{state: fileFound}
+	case "none":
+		return nil, file{state: fileTooLarge}
+	}
+	w.c.Stop()
+	return nil, file{state: fileFailed, apiErr: fmt.Errorf("GitHub sent contents of %s in the unknown encoding %q", p, r.Encoding)}
 }
 
 func contentsPath(repo, commit, p string) string {
@@ -423,50 +555,52 @@ func contentsPath(repo, commit, p string) string {
 	return fmt.Sprintf("repos/%s/contents/%s?ref=%s", strings.ToLower(repo), path.Join(segs...), commit)
 }
 
-// read reads path into out. It is false on a 404 (or 422); any other failure of the API is the error.
-func (w *Walker) read(p string, out any) (bool, error) {
+// read reads path into out and says how that went, as far as the answer alone tells:
+// found, missing, unavailable or failed. A failure of the API stops the requests not yet sent.
+func (w *Walker) read(p string, out any) file {
 	err := w.c.Get(p, out)
-	var he *api.HTTPError
 	switch {
 	case err == nil:
-		return true, nil
-	case errors.As(err, &he) && (he.StatusCode == http.StatusNotFound || he.StatusCode == http.StatusUnprocessableEntity):
-		return false, nil
+		return file{state: fileFound}
+	case apierr.Missing(err):
+		return file{state: fileMissing}
+	}
+	if why, ok := apierr.Unavailable(err); ok {
+		return file{state: fileUnavailable, detail: why}
 	}
 	w.c.Stop()
-	return false, err
+	return file{state: fileFailed, apiErr: err}
 }
 
-// get is read, with a failure of the API reported in rep.
-func (w *Walker) get(rep *report, p string, out any) bool {
-	ok, err := w.read(p, out)
-	if err != nil {
-		rep.fail(err)
-	}
-	return ok
-}
-
-// enter adds the file k to the files being followed. It is false (and reported) when
-// the file is already being followed (a cycle) or the nesting is too deep.
-func (w *Walker) enter(rep *report, where string, sc scope, k fileKey, written string) (scope, bool) {
+// enter adds the file k to the files being followed; isWorkflow tells a reusable workflow
+// from an action. It is false (and reported) when the file is already being followed (a
+// cycle) or when files of its kind are nested too deep.
+func (w *Walker) enter(rep *report, where *place, sc scope, k fileKey, written string, isWorkflow bool) (scope, bool) {
 	for _, f := range sc.stack {
 		if f == k {
 			rep.problem(where, "%s: cycle: %s/%s uses itself again", written, f.repo, f.path)
 			return sc, false
 		}
 	}
-	if len(sc.stack) >= maxDepth {
-		rep.problem(where, "%s: depth limit of %d exceeded (nested too deep)", written, maxDepth)
+	depth, limit, what := len(sc.stack)-sc.workflows, maxActionDepth, "actions"
+	if isWorkflow {
+		depth, limit, what = sc.workflows, maxWorkflowDepth, "reusable workflows"
+	}
+	if depth >= limit {
+		rep.problem(where, "%s: depth limit exceeded: more than %d %s are nested", written, limit, what)
 		return sc, false
 	}
 	sc.stack = append(sc.stack[:len(sc.stack):len(sc.stack)], k)
+	if isWorkflow {
+		sc.workflows++
+	}
 	return sc, true
 }
 
 // reusable turns a job-level `uses:` into a node whose Jobs are the jobs of the called
 // workflow. The call itself is never pinned by a lockfile: the dependencies of the
 // callee are covered by the lockfile of the repository that holds it.
-func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) (output.Dependency, bool) {
+func (w *Walker) reusable(rep *report, where *place, sc scope, u *workflow.Use) (output.Dependency, bool) {
 	if u.Err != nil {
 		rep.problem(where, "%s: %v", u.Written, u.Err)
 		return output.Dependency{}, false
@@ -477,7 +611,7 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 		return output.Dependency{}, false
 	}
 	dep := output.Dependency{Kind: output.KindLocalReusableWorkflow, Source: output.SourceJob, Uses: u.Written,
-		Name: strings.Fields(u.Written)[0], Pin: output.PinLocal, Jobs: []output.Job{}}
+		Name: u.Name, Pin: output.PinLocal, Jobs: []output.Job{}}
 	repo, commit := sc.repo, sc.commit
 	if r.Kind == uses.Remote {
 		if r.Path == "" {
@@ -487,12 +621,7 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 		call := pin.Lock{File: sc.lock.File, Parent: &lockfile.Entry{}} // strict, never a hit
 		d, err := pin.Decide(w.res, call, r)
 		if err != nil {
-			var re *refs.Error
-			if errors.As(err, &re) {
-				rep.problem(where, "%s: %v", u.Written, err)
-			} else {
-				w.failRun(rep, err)
-			}
+			w.refFailed(rep, where, u, err)
 			return output.Dependency{}, false
 		}
 		repo, commit = r.Owner+"/"+r.Repo, d.Commit
@@ -501,30 +630,24 @@ func (w *Walker) reusable(rep *report, where string, sc scope, u *workflow.Use) 
 			dep.VersionComment = u.VersionComment
 		}
 	}
-	data, st := w.fetch(rep, repo, commit, r.Path)
-	if st != fileFound {
-		if st != fileFailed {
-			rep.problem(where, "%s: workflow file %s %s in %s@%s", u.Written, r.Path, st.why(), repo, commit)
-		}
+	wf := load(w, &w.workflows, rep, repo, commit, r.Path, workflow.ParseWorkflow)
+	switch {
+	case wf.state == fileFailed:
+		return output.Dependency{}, false // the failure is reported
+	case wf.state != fileFound:
+		rep.problem(where, "%s: workflow file %s of %s@%s is %s", u.Written, r.Path, repo, commit, wf.why())
 		return output.Dependency{}, false
 	}
-	callee, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, r.Path}, u.Written)
+	callee, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, r.Path}, u.Written, true)
 	if !ok {
 		return output.Dependency{}, false
 	}
-	wf, err := workflow.ParseWorkflow(data)
-	if err != nil {
-		rep.problem(where, "%s: %s: %v", u.Written, r.Path, err)
+	if wf.parseErr != nil {
+		rep.problem(where, "%s: %s: %v", u.Written, r.Path, wf.parseErr)
 		return output.Dependency{}, false
 	}
 	callee.repo, callee.commit, callee.remote = repo, commit, repo != sc.repo || commit != sc.commit || sc.remote
 	callee.lock = pin.Lock{File: w.lockfileOf(rep, repo, commit), Workflow: r.Path}
-	dep.Jobs = append(dep.Jobs, w.jobList(rep, where+" -> ", callee, wf.Jobs)...)
+	dep.Jobs = append(dep.Jobs, w.jobList(rep, where.in(" -> "), callee, wf.val.Jobs)...)
 	return dep, true
-}
-
-// failRun reports a failure of the API met outside read, and stops the requests that have not been sent.
-func (w *Walker) failRun(rep *report, err error) {
-	w.c.Stop()
-	rep.fail(err)
 }

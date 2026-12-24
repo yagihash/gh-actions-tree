@@ -59,8 +59,18 @@ The commit is resolved once and every file is then read at that commit, so a mov
 ### Exit status
 
 - `0`: the tree or the JSON was printed.
-- `1`: a dependency could not be followed (a missing repository, ref or `action.yml`, invalid YAML, a YAML merge key (`<<`, which GitHub Actions does not support), a cycle, an expression in `uses:`, and so on) or the API failed. Every problem is listed on stderr and nothing is printed on stdout.
+- `1`: a dependency could not be followed, the API failed, or the tree is too large. Nothing is printed on stdout.
 - `2`: a usage error.
+
+A dependency cannot be followed when, for example, its repository, its ref or its action file does not exist, GitHub does not serve its repository (it is blocked or empty), a file is not valid YAML or uses a YAML merge key (`<<`, which GitHub Actions does not support), files use each other in a cycle or are nested more than 10 deep, or `uses:` holds an expression. Every such problem is listed on stderr, on a line of its own. A `.github/workflows` directory with 1,000 entries or more is a problem too, because GitHub lists only the first 1,000.
+
+The API fails when a request gets an answer that says nothing about the dependencies (a rate limit, a server error, a token without access to an organization) or no answer within 30 seconds.
+
+A tree is too large when it has more than 1,000,000 jobs and dependencies, or more than 256 MB of text in them. A few small files can describe such a tree by using each other many times; the limit keeps the time and the memory of a run within bounds when the repository is not one you trust.
+
+### In GitHub Actions
+
+What the tool prints comes from the files it reads, and the runner acts on workflow commands in the log of a step. So neither form of a command that a file may hold gets there as one: no text from a file starts a line (`::command::`), and `##[`, which the runner looks for anywhere in a line, is printed as `## [` in the tree and in messages. In the JSON it is written `\u0023#[`, which every JSON parser reads back as `##[`. A program that writes the JSON again (`jq`, for example) undoes this, so do not print its output in a step without a check of your own. The command syntaxes of other CI systems are not handled.
 
 ### Pin detection
 
@@ -122,7 +132,7 @@ A dependency has these fields, in this order:
 | `kind` | `action`, `local_action`, `reusable_workflow`, `local_reusable_workflow` or `docker_image` |
 | `source` | where it was written: `step`, `job` (a job-level `uses:`), `container`, `service` or `runs_image` |
 | `uses` | the string exactly as written, including a trailing comment |
-| `name` | for actions, `owner/repo[/path]`; for images, the name without tag and digest |
+| `name` | for actions and reusable workflows, `owner/repo[/path]`, or the path as written for a local one; for images, the name without `docker://`, tag and digest |
 | `ref` | for actions, the ref; for images, the tag (empty when there is none) |
 | `version_comment` | only when set: the version from a trailing comment such as `# v4.1.0`, reported for `sha` and `digest` pins |
 | `commit` | only when set: the commit the action was resolved to and read at |
@@ -132,6 +142,8 @@ A dependency has these fields, in this order:
 | `pin` | see the table above |
 | `children` | what this dependency uses in turn (composite steps, the image of a Docker action); always an array |
 | `jobs` | only for reusable workflows: the called workflow's jobs, in the same shape as `workflows[].jobs` |
+
+A Docker action that is built from a `Dockerfile` (`runs.image` names one, or the directory has a `Dockerfile` and no `action.yml`) has no children: the images that the `Dockerfile` is built from are not read.
 
 `./path` in a step inside a remote action or workflow refers to the caller's workspace and cannot be resolved: it is a `local_action` with no children. A job-level `uses: ./.github/workflows/x.yml` in a remote workflow is followed in that workflow's repository, at the same commit, as GitHub does.
 

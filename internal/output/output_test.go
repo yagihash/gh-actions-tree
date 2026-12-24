@@ -2,6 +2,7 @@ package output
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -135,7 +136,7 @@ func TestEscapedBidiJobIDIsNotInTheJSON(t *testing.T) {
 	}
 }
 
-func TestUnsafeAndClean(t *testing.T) {
+func TestUnsafe(t *testing.T) {
 	for _, r := range []rune{0, 0x1f, 0x7f, 0x85, 0x9f, 0x202e, 0x2066, 0x200b, 0x2029, 0xfeff} {
 		if !Unsafe(r) {
 			t.Errorf("%U is safe", r)
@@ -149,9 +150,6 @@ func TestUnsafeAndClean(t *testing.T) {
 	if !HasUnsafe("v1\u0085") || HasUnsafe("v1") {
 		t.Error("HasUnsafe")
 	}
-	if got := Clean("a\u202eb\nc\td\x1b"); got != "ab\nc\td" {
-		t.Errorf("Clean = %q", got)
-	}
 }
 
 func TestInvalidEnumsAreRejected(t *testing.T) {
@@ -162,10 +160,38 @@ func TestInvalidEnumsAreRejected(t *testing.T) {
 		{Kind: KindAction, Source: SourceStep, Pin: PinTag, Jobs: []Job{}},
 	}
 	for _, d := range bad {
-		doc := Document{Workflows: []Workflow{{Jobs: []Job{{Dependencies: []Dependency{d}}}}}}
-		if err := Encode(&bytes.Buffer{}, doc); err == nil {
-			t.Errorf("%+v was accepted", d)
+		good := Dependency{Kind: KindReusableWorkflow, Source: SourceJob, Pin: PinTag}
+		inChildren, inJobs := good, good
+		inChildren.Children = []Dependency{good, d}
+		inJobs.Jobs = []Job{{}, {Dependencies: []Dependency{d}}}
+		for _, dep := range []Dependency{d, inChildren, inJobs} {
+			doc := Document{Workflows: []Workflow{{}, {Jobs: []Job{{Dependencies: []Dependency{good, dep}}}}}}
+			var b bytes.Buffer
+			// A part of a document would look like the output of a run that went well.
+			if err := Encode(&b, doc); err == nil || b.Len() != 0 {
+				t.Errorf("%+v: err = %v, %d bytes written", dep, err, b.Len())
+			}
 		}
+	}
+}
+
+func TestEncodeReportsAFailedWrite(t *testing.T) {
+	if err := Encode(failing{}, Document{Repository: "o/r"}); err == nil {
+		t.Error("the failure was lost")
+	}
+}
+
+func TestTextSizeCountsEveryStringEachTimeItIsUsed(t *testing.T) {
+	dep := func() Dependency {
+		return Dependency{Uses: "1", Name: "22", Ref: "333", VersionComment: "4444", Commit: "55555", LockedRef: "666666", Digest: "7777777"}
+	}
+	const one = 1 + 2 + 3 + 4 + 5 + 6 + 7
+	d := dep()
+	d.Children = []Dependency{dep(), dep()}
+	d.Jobs = []Job{{ID: "88888888", Dependencies: []Dependency{dep()}}}
+	doc := Document{Repository: "a", Ref: "bb", Commit: "ccc", Workflows: []Workflow{{Path: "dddd", Jobs: []Job{{ID: "eeeee", Dependencies: []Dependency{d}}}}, {Path: "ffffff"}}}
+	if got, want := doc.TextSize(), int64(1+2+3+4+5+6+4*one+8); got != want {
+		t.Errorf("TextSize = %d, want %d", got, want)
 	}
 }
 
@@ -176,10 +202,123 @@ func TestEncodeIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestCleanErrorKeepsTheCauseAndDropsControlCharacters(t *testing.T) {
-	cause := errors.New("bad \x1b[31m name\n")
-	got := CleanError(fmt.Errorf("wrapped: %w", cause))
-	if got.Error() != "wrapped: bad [31m name\n" || !errors.Is(got, cause) {
+func TestLineErrorKeepsTheCauseAndIsOneSafeLine(t *testing.T) {
+	cause := errors.New("bad \x1b[31m name\nsecond line\t\u2028end\n")
+	got := LineError(fmt.Errorf("wrapped: %w", cause))
+	if got.Error() != "wrapped: bad [31m name second line end" || !errors.Is(got, cause) {
 		t.Errorf("got %q", got)
+	}
+	if LineError(nil) != nil {
+		t.Error("nil must stay nil")
+	}
+}
+
+func TestLineIsOneLine(t *testing.T) {
+	if got := Line("a\nb\tc\r\x1b\u2029d"); got != "a b cd" {
+		t.Errorf("Line = %q", got)
+	}
+}
+
+// chunks writes s to w in pieces of n bytes.
+func chunks(t *testing.T, w interface{ Write([]byte) (int, error) }, s string, n int) {
+	t.Helper()
+	for b := []byte(s); len(b) > 0; {
+		k := min(n, len(b))
+		if got, err := w.Write(b[:k]); got != k || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", b[:k], got, err)
+		}
+		b = b[k:]
+	}
+}
+
+// Whatever is written and however it is cut into writes, no workflow command of the
+// older syntax comes out, and nothing else changes.
+func TestBreakCommands(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                              "",
+		"plain [text] # one hash [x]":   "plain [text] # one hash [x]",
+		"##[error]x":                    "## [error]x",
+		"a ##[add-mask]s3cret":          "a ## [add-mask]s3cret",
+		"###[group]":                    "### [group]",
+		"#####[x":                       "##### [x",
+		"##[[":                          "## [[",
+		"##[a]##[b]":                    "## [a]## [b]",
+		"## [already]":                  "## [already]",
+		"##\n[next line]":               "##\n[next line]",
+		"#\x1b[0m#[":                    "#\x1b[0m#[",
+		"uses: o/r@v1 # ##[warning]ｗ ✓": "uses: o/r@v1 # ## [warning]ｗ ✓",
+		"##":                            "##",
+		"[##[":                          "[## [",
+	} {
+		for n := 1; n <= len(in)+1; n++ {
+			var b bytes.Buffer
+			chunks(t, BreakCommands(&b), in, n)
+			if b.String() != want {
+				t.Errorf("%q in pieces of %d = %q, want %q", in, n, b.String(), want)
+			}
+			if strings.Contains(b.String(), "##[") {
+				t.Errorf("%q in pieces of %d still holds the mark: %q", in, n, b.String())
+			}
+		}
+	}
+}
+
+type failing struct{}
+
+func (failing) Write([]byte) (int, error) { return 0, errors.New("closed") }
+
+func TestBreakCommandsReportsAFailedWrite(t *testing.T) {
+	if n, err := BreakCommands(failing{}).Write([]byte("x")); n != 0 || err == nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+}
+
+// The JSON never holds a workflow command, and a JSON parser still reads every value
+// exactly as it was.
+func TestEncodeNeverWritesAWorkflowCommandAndLosesNothing(t *testing.T) {
+	values := []string{
+		"o/r@v1 # ##[add-mask]x", "##[error]", "###[", "####[x]##[y]", `\##[`, `\\##[`, `"##["`,
+		"##", "#[", "## [", `\u0023#[`, "a##[b##[c",
+	}
+	for _, v := range values {
+		doc := Document{Repository: v, Ref: v, Commit: v, Workflows: []Workflow{{Path: v, Jobs: []Job{{ID: v, Dependencies: []Dependency{{
+			Kind: KindAction, Source: SourceStep, Pin: PinTag,
+			Uses: v, Name: v, Ref: v, VersionComment: v, Commit: v, LockedRef: v, Digest: v,
+			Children: []Dependency{{Kind: KindDockerImage, Source: SourceRunsImage, Pin: PinNone, Uses: v, Name: v}},
+		}}}}}}}
+		got := encodeString(t, doc)
+		if strings.Contains(got, "##[") {
+			t.Errorf("%q: the output holds the mark:\n%s", v, got)
+		}
+		var back struct {
+			Repository, Ref, Commit string
+			Workflows               []struct {
+				Path string
+				Jobs []struct {
+					ID           string
+					Dependencies []struct {
+						Uses, Name, Ref, Commit, Digest string
+						VersionComment                  string `json:"version_comment"`
+						LockedRef                       string `json:"locked_ref"`
+						Children                        []struct{ Uses, Name string }
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(got), &back); err != nil {
+			t.Fatalf("%q: the output is not JSON: %v\n%s", v, err, got)
+		}
+		d := back.Workflows[0].Jobs[0].Dependencies[0]
+		for _, s := range []string{back.Repository, back.Ref, back.Commit, back.Workflows[0].Path, back.Workflows[0].Jobs[0].ID,
+			d.Uses, d.Name, d.Ref, d.Commit, d.Digest, d.VersionComment, d.LockedRef, d.Children[0].Uses, d.Children[0].Name} {
+			if s != v {
+				t.Errorf("a value read back as %q, want %q", s, v)
+			}
+		}
+	}
+	// A document without the mark is written as before.
+	plain := encodeString(t, Document{Repository: "o/r # [x]"})
+	if !strings.Contains(plain, `"repository": "o/r # [x]"`) {
+		t.Errorf("output:\n%s", plain)
 	}
 }

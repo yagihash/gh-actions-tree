@@ -49,7 +49,7 @@ const (
 	ReasonEmptyRef      Reason = "empty ref"
 	ReasonBadRepository Reason = "expected owner/repo[/path]@ref"
 	ReasonBadPath       Reason = "the path must not be empty, absolute, or contain .. or empty segments"
-	ReasonLocalRef      Reason = "a local path cannot have an @ref"
+	ReasonLocalRef      Reason = "a $/ path cannot have an @ref"
 	ReasonBadRef        Reason = "the ref is not a valid git ref name"
 	ReasonDockerImage   Reason = "invalid docker image reference"
 )
@@ -103,7 +103,7 @@ func (u Uses) RefName() string {
 
 // Parse parses a `uses:` value (without its trailing comment).
 func Parse(s string) (Uses, error) {
-	clean := output.Clean(s)
+	clean := output.Line(s)
 	switch {
 	case s == "":
 		return Uses{}, &Error{Input: clean, Reason: ReasonEmpty}
@@ -115,7 +115,7 @@ func Parse(s string) (Uses, error) {
 		return Uses{Kind: Docker, Image: img}, nil
 	case strings.Contains(s, "${{"):
 		return Uses{}, &Error{Input: clean, Reason: ReasonExpression}
-	case strings.ContainsAny(s, " \t\r\n") || clean != s:
+	case strings.Contains(s, " ") || output.HasUnsafe(s):
 		return Uses{}, &Error{Input: clean, Reason: ReasonBadCharacter}
 	case strings.HasPrefix(s, "./") || strings.HasPrefix(s, "$/") || s == "." || s == "$":
 		return parseLocal(s)
@@ -128,7 +128,9 @@ func parseLocal(s string) (Uses, error) {
 	if s[0] == '$' {
 		root = Repo
 	}
-	if strings.Contains(s, "@") {
+	// GitHub refuses an @ only in a $/ path. A ./ path is taken as it is written, so an @ in
+	// it is part of a directory name (./.github/actions/@scope/setup).
+	if root == Repo && strings.Contains(s, "@") {
 		return Uses{}, &Error{Input: s, Reason: ReasonLocalRef}
 	}
 	rest := strings.TrimSuffix(strings.TrimPrefix(s[1:], "/"), "/")
@@ -221,8 +223,10 @@ func isSHA(s string) bool {
 	return true
 }
 
+// validName reports whether s can be the name of an owner or a repository. "." and ".."
+// are not names: in the path of an API request they would point at another endpoint.
 func validName(s string) bool {
-	if s == "" {
+	if s == "" || s == "." || s == ".." {
 		return false
 	}
 	for _, r := range s {
@@ -249,7 +253,7 @@ func validPath(p string) bool {
 // it, starting with "#") names, or "" when it names none. A version is a first token
 // that starts with v or a digit and contains a digit (# v4.1.0, # 1.2).
 func VersionComment(comment string) string {
-	c := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output.Clean(comment)), "#"))
+	c := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output.Line(comment)), "#"))
 	fields := strings.Fields(c)
 	if len(fields) == 0 {
 		return ""
@@ -264,9 +268,9 @@ func VersionComment(comment string) string {
 // AsWritten is the `uses` string of the output: the value, then the trailing comment
 // as written (cleaned of control characters) when there is one.
 func AsWritten(value, comment string) string {
-	c := strings.TrimSpace(output.Clean(comment))
+	c := strings.TrimSpace(output.Line(comment))
 	if c == "" {
-		return output.Clean(value)
+		return output.Line(value)
 	}
-	return output.Clean(value) + " " + c
+	return output.Line(value) + " " + c
 }

@@ -1,0 +1,7 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build ## [error]x
+        ├── ! node:20 # ## [group]g  [tag]
+        ├── actions/checkout@1000000000000000000000000000000000000001 # ## [add-mask]s3cret  [sha]
+        ├── ! docker://alpine:3.19 # ::warning::w  [tag]
+        └── ./tools/### [a]  [local]

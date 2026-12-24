@@ -1,0 +1,8 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "cannot follow 3 dependencies"
+  - "step 1: example/dmca@v1: example/dmca: ref \"v1\" cannot be looked up: GitHub does not serve the repository (HTTP 451: Repository unavailable due to DMCA takedown.)"
+  - "step 2: example/tos@6000000000000000000000000000000000000001: action.yml is not readable: GitHub does not serve the repository (HTTP 403: Repository access blocked)"
+  - "step 3: example/void@v1: example/void: ref \"v1\" cannot be looked up: GitHub does not serve the repository (HTTP 409: Git Repository is empty.)"
+requests: 10

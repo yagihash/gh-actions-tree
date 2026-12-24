@@ -1,0 +1,5 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job build
+        └── ./.github/actions/@scope/setup  [local]
+            └── actions/checkout@1000000000000000000000000000000000000001 # v4.1.0  [sha]

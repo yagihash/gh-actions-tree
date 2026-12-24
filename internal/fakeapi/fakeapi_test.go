@@ -24,6 +24,11 @@ func fixture() (*Transport, *http.Client) {
 			"\n  release/x: " + c1 + "\nannotated:\n  v2:\n    tag_sha: " + t1 + "\n    commit: " + c2 + "\n")},
 		"repos/o/r/files/" + c1 + "/a/action.yml": {Data: []byte("name: a\n")},
 		"repos/o/limited/rate_limited":            {Data: []byte("")},
+		"repos/o/blocked/refuses.json":            {Data: []byte(`{"status": 451, "message": "Repository unavailable due to DMCA takedown."}`)},
+		"repos/o/disabled/refuses.json":           {Data: []byte(`{"status": 403, "message": "Repository access blocked"}`)},
+		"repos/o/badmarker/refuses.json":          {Data: []byte(`{"status": 200}`)},
+		"repos/o/empty/repo.json":                 {Data: []byte(`{"default_branch":"main"}`)},
+		"repos/o/empty/empty":                     {Data: []byte("")},
 	}
 	lo := fstest.MapFS{
 		"repos/o/r/files/" + c1 + "/a/b.txt":      {Data: []byte("b")},
@@ -79,6 +84,15 @@ func TestRoutes(t *testing.T) {
 		{name: "contents need a commit", url: "/repos/o/r/contents/a/action.yml?ref=main", status: 404},
 		{name: "contents without ref", url: "/repos/o/r/contents/a/action.yml", status: 404},
 		{name: "rate limited repo", url: "/repos/o/limited/commits/main", status: 403, body: `{"message":"API rate limit exceeded"}`},
+		{name: "refused repo", url: "/repos/o/blocked/git/ref/tags/v1", status: 451, body: `{"message":"Repository unavailable due to DMCA takedown."}`},
+		{name: "refused repo, contents", url: "/repos/o/blocked/contents/action.yml?ref=" + c1, status: 451},
+		{name: "refused repo, itself", url: "/repos/o/blocked", status: 451},
+		{name: "disabled repo", url: "/repos/o/disabled/commits/main", status: 403, body: `{"message":"Repository access blocked"}`},
+		{name: "bad refuses.json", url: "/repos/o/badmarker", status: 500},
+		{name: "empty repo, itself", url: "/repos/o/empty", status: 200, body: `{"default_branch":"main"}`},
+		{name: "empty repo, ref", url: "/repos/o/empty/git/ref/tags/v1", status: 409, body: `{"message":"Git Repository is empty."}`},
+		{name: "empty repo, commit", url: "/repos/o/empty/commits/main", status: 409},
+		{name: "empty repo, contents", url: "/repos/o/empty/contents/action.yml?ref=" + c1, status: 404, body: `{"message":"This repository is empty."}`},
 		{name: "unknown path", url: "/repos/o/r/issues", status: 404},
 		{name: "not a repos path", url: "/user", status: 404},
 	}
@@ -192,5 +206,21 @@ func TestRepeatedListsEachRepeatedRequestOnce(t *testing.T) {
 	want := []Request{{Method: "GET", Path: "/repos/o/r/commits/main"}}
 	if got := tr.Repeated(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Repeated = %v, want %v", got, want)
+	}
+}
+
+// Only the 403 of an exhausted rate limit carries the rate limit headers: another 403
+// must not look like one.
+func TestOnlyTheRateLimitHasRateLimitHeaders(t *testing.T) {
+	_, c := fixture()
+	for url, want := range map[string]string{"/repos/o/limited/commits/main": "0", "/repos/o/disabled/commits/main": ""} {
+		resp, err := c.Get("https://api.github.com" + url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("X-RateLimit-Remaining"); resp.StatusCode != 403 || got != want {
+			t.Errorf("%s: status %d, X-RateLimit-Remaining %q, want 403 and %q", url, resp.StatusCode, got, want)
+		}
 	}
 }

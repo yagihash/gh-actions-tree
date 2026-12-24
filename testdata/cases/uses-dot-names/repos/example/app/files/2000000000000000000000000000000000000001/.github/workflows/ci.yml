@@ -1,0 +1,9 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ../..@v1
+      - uses: example/..@v1
+      - uses: ./../x

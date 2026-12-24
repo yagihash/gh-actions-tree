@@ -32,6 +32,11 @@ func TestParse(t *testing.T) {
 		{"./a/", Uses{Kind: Local, Root: Workspace, Path: "a"}},
 		{"$/a/b", Uses{Kind: Local, Root: Repo, Path: "a/b"}},
 		{"$/", Uses{Kind: Local, Root: Repo, Path: "."}},
+		// An @ in a ./ path is part of a directory name.
+		{"./.github/actions/@scope/setup", Uses{Kind: Local, Root: Workspace, Path: ".github/actions/@scope/setup"}},
+		{"./a@v1", Uses{Kind: Local, Root: Workspace, Path: "a@v1"}},
+		{"o/.r@v1", Uses{Owner: "o", Repo: ".r", Ref: "v1"}},
+		{"o/r./x@v1", Uses{Owner: "o", Repo: "r.", Path: "x", Ref: "v1"}},
 	}
 	for _, tt := range tests {
 		got, err := Parse(tt.in)
@@ -98,8 +103,16 @@ func TestParseErrors(t *testing.T) {
 		{"o/r@${{github.sha}}", ReasonExpression},
 		{"./${{github.x}}", ReasonExpression},
 		{"./a/../b", ReasonBadPath},
-		{"./a@v1", ReasonLocalRef},
+		{"$/a@v1", ReasonLocalRef},
+		{"$/@scope/a", ReasonLocalRef},
 		{"$/a/..", ReasonBadPath},
+		{"./a@v1/../b", ReasonBadPath},
+		// "." and ".." would leave /repos/{owner}/{repo} in the path of an API request.
+		{"../..@v1", ReasonBadRepository},
+		{"../user/x@v1", ReasonBadRepository},
+		{"o/..@v1", ReasonBadRepository},
+		{"o/./x@v1", ReasonBadRepository},
+		{".o/.@v1", ReasonBadRepository},
 		{"o/ r@v1", ReasonBadCharacter},
 		{"o/r?@v1", ReasonBadRepository},
 	}

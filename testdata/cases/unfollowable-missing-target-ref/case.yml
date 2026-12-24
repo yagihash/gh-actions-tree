@@ -2,4 +2,4 @@ args: [--json, --repo, example/app, --ref, nope]
 expect: error
 stderr_contains:
   - "nope"
-requests: 1
+requests: 2

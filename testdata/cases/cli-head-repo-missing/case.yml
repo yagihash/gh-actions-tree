@@ -1,0 +1,9 @@
+args: [--json]
+expect: error
+stderr_contains:
+  - "repository example/ghost not found"
+remote: example/ghost
+head:
+  commit: 2000000000000000000000000000000000000009
+  branch: main
+requests: 2

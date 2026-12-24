@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "docker_image",
+              "source": "container",
+              "uses": "docker://node:20",
+              "name": "node",
+              "ref": "20",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "service",
+              "uses": "docker://ghcr.io/example/redis:7",
+              "name": "ghcr.io/example/redis",
+              "ref": "7",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "docker_image",
+              "source": "service",
+              "uses": "docker://postgres@sha256:abababababababababababababababababababababababababababababababab",
+              "name": "postgres",
+              "ref": "",
+              "digest": "sha256:abababababababababababababababababababababababababababababababab",
+              "pinned": true,
+              "pin": "digest",
+              "children": []
+            },
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@v4",
+              "name": "actions/checkout",
+              "ref": "v4",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "bare",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "actions/checkout@v4",
+              "name": "actions/checkout",
+              "ref": "v4",
+              "commit": "1000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

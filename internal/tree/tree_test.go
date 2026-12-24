@@ -3,6 +3,7 @@ package tree_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -88,6 +89,16 @@ func TestRenderNoWorkflowsAndTwice(t *testing.T) {
 	}
 	if render(t, sample(), false) != render(t, sample(), false) {
 		t.Error("two renders differ")
+	}
+}
+
+type failing struct{}
+
+func (failing) Write([]byte) (int, error) { return 0, errors.New("closed") }
+
+func TestRenderReportsAFailedWrite(t *testing.T) {
+	if err := tree.Render(failing{}, sample(), tree.Options{}); err == nil {
+		t.Error("the failure was lost")
 	}
 }
 

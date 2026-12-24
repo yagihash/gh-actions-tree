@@ -14,8 +14,8 @@ import (
 // DefaultRegistry is the registry of a reference that names none.
 const DefaultRegistry = "docker.io"
 
-// Scheme is the prefix that a step uses: and runs.image need and that container and
-// services.<id>.image must not have.
+// Scheme is the prefix that a step uses: and runs.image need, and that container and
+// services.<id>.image may have.
 const Scheme = "docker://"
 
 // Reason says why a reference was rejected.
@@ -64,10 +64,10 @@ func Parse(s string) (Image, error) {
 		return Image{}, &Error{Input: s, Reason: ReasonEmpty}
 	}
 	if strings.Contains(s, "${{") {
-		return Image{Raw: output.Clean(s), Dynamic: true}, nil
+		return Image{Raw: output.Line(s), Dynamic: true}, nil
 	}
-	if strings.ContainsAny(s, " \t\r\n") || output.Clean(s) != s {
-		return Image{}, &Error{Input: output.Clean(s), Reason: ReasonBadCharacter}
+	if strings.Contains(s, " ") || output.HasUnsafe(s) {
+		return Image{}, &Error{Input: output.Line(s), Reason: ReasonBadCharacter}
 	}
 	rest, digest := s, ""
 	if i := strings.LastIndex(rest, "@"); i >= 0 {
@@ -113,7 +113,7 @@ func Parse(s string) (Image, error) {
 func ParseUses(s string) (Image, error) {
 	rest, ok := strings.CutPrefix(s, Scheme)
 	if !ok {
-		return Image{}, &Error{Input: output.Clean(s), Reason: ReasonMissingScheme}
+		return Image{}, &Error{Input: output.Line(s), Reason: ReasonMissingScheme}
 	}
 	return Parse(rest)
 }

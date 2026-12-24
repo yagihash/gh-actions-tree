@@ -26,6 +26,8 @@ A repository that has a file `throttle_once` answers its first request with `429
 
 A repository that has a file `rate_limited` answers every request with `403 {"message":"API rate limit exceeded"}` and `X-RateLimit-Remaining: 0`.
 
+A repository that has a file `refuses.json` (`{"status": 451, "message": "..."}`) answers every request with that status and message, as GitHub does for a repository it does not serve. A repository that has a file `empty` has no commit: its `repo.json` is served, `contents` is `404 {"message":"This repository is empty."}` and every other path is `409 {"message":"Git Repository is empty."}`.
+
 Directory names under `repos/` are lowercase; the transport lower-cases the
 `owner/repo` of a request, as GitHub does.
 

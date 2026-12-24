@@ -14,24 +14,31 @@ import (
 	"github.com/yagihash/gh-actions-tree/internal/fakeapi"
 )
 
-// visible plays what was written to a terminal that handles "\r" and "\x1b[K" and
-// returns the text that stays on it.
+// visible plays what was written to a terminal that knows nothing but "\r" and "\n",
+// and returns the text that stays on it: a character stays until another is written over
+// it. Spaces at the end of a line cannot be seen and are left out.
 func visible(s string) string {
-	s = strings.ReplaceAll(s, "\x1b[K", "\r")
 	var out strings.Builder
-	var line strings.Builder
+	var line []rune
+	col := 0
+	flush := func() string { return strings.TrimRight(string(line), " ") }
 	for _, r := range s {
 		switch r {
 		case '\r':
-			line.Reset()
+			col = 0
 		case '\n':
-			out.WriteString(line.String() + "\n")
-			line.Reset()
+			out.WriteString(flush() + "\n")
+			line, col = line[:0], 0
 		default:
-			line.WriteRune(r)
+			if col == len(line) {
+				line = append(line, r)
+			} else {
+				line[col] = r
+			}
+			col++
 		}
 	}
-	return out.String() + line.String()
+	return out.String() + flush()
 }
 
 // With the progress line on, stdout, the exit code and what stays on stderr are the
@@ -62,7 +69,7 @@ func TestProgressLeavesNothing(t *testing.T) {
 			if code != code2 || out != out2 {
 				t.Errorf("exit/stdout differ: %d %q vs %d %q", code, out, code2, out2)
 			}
-			if got := visible(errOut2); got != errOut {
+			if got := visible(errOut2); got != visible(errOut) {
 				t.Errorf("stderr with progress shows %q, want %q", got, errOut)
 			}
 			if !strings.Contains(errOut2, "Reading dependencies") && c.Expect != "usage" {
@@ -107,7 +114,7 @@ func cliCase(t *testing.T, name string) fakeapi.Case {
 func TestProgressLineIsASCIIWhenTheOutputIs(t *testing.T) {
 	for _, ascii := range []bool{false, true} {
 		_, _, errOut := progressRun(t, Env{ASCII: ascii})
-		first, _, _ := strings.Cut(strings.TrimPrefix(errOut, "\r\x1b[K"), "\r\x1b[K")
+		first, _, _ := strings.Cut(strings.TrimPrefix(errOut, "\r"), "\r")
 		want := "⠋ Reading dependencies… 0 requests, 0s"
 		if ascii {
 			want = "| Reading dependencies... 0 requests, 0s"
