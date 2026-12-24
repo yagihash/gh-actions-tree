@@ -150,7 +150,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if status == http.StatusTooManyRequests {
 		h.Set("Retry-After", "0")
 	}
-	if status == http.StatusForbidden {
+	if m, ok := body.(map[string]string); ok && status == http.StatusForbidden && m["message"] == rateLimitMessage {
 		h.Set("X-RateLimit-Remaining", "0")
 		h.Set("X-RateLimit-Reset", "4102444800")
 	}
@@ -167,6 +167,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+// rateLimitMessage is the message of the 403 of an exhausted primary rate limit; only
+// that 403 carries the rate limit headers.
+const rateLimitMessage = "API rate limit exceeded"
+
 func wantsRaw(req *http.Request) bool {
 	return strings.Contains(req.Header.Get("Accept"), "raw")
 }
@@ -179,7 +183,17 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 	}
 	dir := path.Join("repos", strings.ToLower(parts[1]), strings.ToLower(parts[2]))
 	if _, ok := t.read(path.Join(dir, "rate_limited")); ok {
-		return http.StatusForbidden, map[string]string{"message": "API rate limit exceeded"}, true
+		return http.StatusForbidden, map[string]string{"message": rateLimitMessage}, true
+	}
+	if b, ok := t.read(path.Join(dir, "refuses.json")); ok {
+		var r struct {
+			Status  int    `json:"status"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil || r.Status < 400 || r.Status > 599 {
+			return http.StatusInternalServerError, map[string]string{"message": "fakeapi: " + dir + "/refuses.json needs a status from 400 to 599 and a message"}, true
+		}
+		return r.Status, map[string]string{"message": r.Message}, true
 	}
 	if _, ok := t.read(path.Join(dir, "throttle_always")); ok {
 		return http.StatusTooManyRequests, map[string]string{"message": "You have exceeded a secondary rate limit"}, true
@@ -190,6 +204,13 @@ func (t *Transport) route(req *http.Request) (int, any, bool) {
 	rest := ""
 	if len(parts) == 4 {
 		rest = parts[3]
+	}
+	if _, ok := t.read(path.Join(dir, "empty")); ok && rest != "" {
+		// A repository without a commit: GitHub has no git data to answer from.
+		if strings.HasPrefix(rest, "contents/") {
+			return http.StatusNotFound, map[string]string{"message": "This repository is empty."}, true
+		}
+		return http.StatusConflict, map[string]string{"message": "Git Repository is empty."}, true
 	}
 	switch {
 	case rest == "":

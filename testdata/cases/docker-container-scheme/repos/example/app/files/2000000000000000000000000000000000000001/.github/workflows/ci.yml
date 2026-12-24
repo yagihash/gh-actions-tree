@@ -1,0 +1,20 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: docker://node:20
+    services:
+      db:
+        image: docker://postgres@sha256:abababababababababababababababababababababababababababababababab
+      cache: docker://ghcr.io/example/redis:7
+    steps:
+      - uses: actions/checkout@v4
+  bare:
+    runs-on: ubuntu-latest
+    container: ''
+    services:
+      none:
+        image: ''
+    steps:
+      - uses: actions/checkout@v4

@@ -153,6 +153,8 @@ func TestParseErrors(t *testing.T) {
 		{"sha256", dep("sha256:" + c1), ReasonCommit},
 		{"uppercase", dep("sha1-" + strings.ToUpper(strings.Repeat("ab", 20))), ReasonCommit},
 		{"control character in ref", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    ref: \"v1\\e[31m\"\n    commit: sha1-" + c1 + "\n", ReasonControl},
+		{"line break in ref", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    ref: \"v1\\nv2\"\n    commit: sha1-" + c1 + "\n", ReasonControl},
+		{"tab in ref", "version: v0.0.3\ndependencies:\n  o/r@v1:\n    ref: \"v1\\tv2\"\n    commit: sha1-" + c1 + "\n", ReasonControl},
 		{"malformed dependency key", "version: v0.0.3\ndependencies:\n  nonsense:\n    ref: v1\n    commit: sha1-" + c1 + "\n", ReasonKey},
 		{"local dependency key", "version: v0.0.3\ndependencies:\n  ./x:\n    ref: v1\n    commit: sha1-" + c1 + "\n", ReasonKey},
 		{"malformed workflow key", "version: v0.0.3\nworkflows:\n  a.yml:\n    - " + c1 + "-sha\n", ReasonKey},

@@ -108,13 +108,75 @@ func TestResolveFetchesOnce(t *testing.T) {
 	}
 }
 
+// A failure of the API is returned as it is: who reports it says what kind of failure it is.
 func TestAPIFailureIsNotAReasonError(t *testing.T) {
 	fsys := fstest.MapFS{"repos/o/r/rate_limited": {Data: []byte("x")}}
 	c, _ := api.NewRESTClient(api.ClientOptions{Transport: fakeapi.New(fsys), AuthToken: "x", Host: "github.com"})
 	_, err := New(c).Resolve("o/r", "v1", uses.RefName, false)
 	var e *Error
-	if err == nil || errors.As(err, &e) || !strings.Contains(err.Error(), "not a problem of the dependencies") {
+	var he *api.HTTPError
+	if err == nil || errors.As(err, &e) || !errors.As(err, &he) || he.StatusCode != 403 {
 		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "not a problem of the dependencies") {
+		t.Errorf("the resolver must not mark the error itself: %v", err)
+	}
+}
+
+// getter answers every request with err.
+type getter struct {
+	err   error
+	calls int
+}
+
+func (g *getter) Get(string, any) error { g.calls++; return g.err }
+
+// A repository that GitHub does not serve is a problem of the dependency on it, with
+// GitHub's words; the run does not stop as it does for a failure of the API.
+func TestRepositoryThatGitHubDoesNotServeIsAReasonError(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		msg    string
+		want   string
+	}{
+		{451, "Repository unavailable due to DMCA takedown.",
+			`o/r: ref "v1" cannot be looked up: GitHub does not serve the repository (HTTP 451: Repository unavailable due to DMCA takedown.)`},
+		{403, "Repository access blocked",
+			`o/r: ref "v1" cannot be looked up: GitHub does not serve the repository (HTTP 403: Repository access blocked)`},
+		{409, "Git Repository is empty.",
+			`o/r: ref "v1" cannot be looked up: GitHub does not serve the repository (HTTP 409: Git Repository is empty.)`},
+	} {
+		g := &getter{err: &api.HTTPError{StatusCode: tc.status, Message: tc.msg}}
+		r := New(g)
+		_, err := r.Resolve("o/r", "v1", uses.RefName, false)
+		var e *Error
+		if !errors.As(err, &e) || e.Reason != ReasonUnavailable || err.Error() != tc.want {
+			t.Errorf("%d: err = %v\nwant  %s", tc.status, err, tc.want)
+		}
+		// The answer is remembered like any other.
+		if _, err := r.Resolve("o/r", "v1", uses.RefName, false); err == nil || g.calls != 1 {
+			t.Errorf("%d: second lookup: err = %v, %d requests", tc.status, err, g.calls)
+		}
+	}
+	// Any other 403 is a failure of the API.
+	g := &getter{err: &api.HTTPError{StatusCode: 403, Message: "Resource protected by organization SAML enforcement."}}
+	_, err := New(g).Resolve("o/r", "v1", uses.RefName, false)
+	var e *Error
+	if err == nil || errors.As(err, &e) {
+		t.Errorf("err = %v, want an error that is not about the ref", err)
+	}
+}
+
+func TestValidName(t *testing.T) {
+	for _, n := range []string{"v1", "release/1.x", "a.b", "feat/@x", "v1 beta"} {
+		if !ValidName(n) {
+			t.Errorf("%q is refused", n)
+		}
+	}
+	for _, n := range []string{"", "a//b", "/a", "a/", "a/../b", ".", "v1\n", "v1\tx", "v\x1b[1m", "v\u202e1", "v\u00851"} {
+		if ValidName(n) {
+			t.Errorf("%q is accepted", n)
+		}
 	}
 }
 

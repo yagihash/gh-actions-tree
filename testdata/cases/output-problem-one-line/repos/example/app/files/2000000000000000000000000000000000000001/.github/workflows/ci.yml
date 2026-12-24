@@ -1,0 +1,7 @@
+name: CI
+on: push
+jobs:
+  "a\n::error::forged\n  .github/workflows/ci.yml, job b":
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/app@${{ github.sha }} # ##[warning]w

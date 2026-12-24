@@ -7,4 +7,4 @@ remote: example/app
 head:
   commit: 2000000000000000000000000000000000000009
   branch: main
-requests: 1
+requests: 2

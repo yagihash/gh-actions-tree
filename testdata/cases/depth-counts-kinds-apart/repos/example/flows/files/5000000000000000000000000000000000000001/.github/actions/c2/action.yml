@@ -1,0 +1,5 @@
+name: c2
+runs:
+  using: composite
+  steps:
+    - uses: example/flows/.github/actions/c3@v1

@@ -82,22 +82,22 @@ func Parse(data []byte) (*Lockfile, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, &Error{Reason: ReasonSyntax, Detail: "empty file"}
 		}
-		return nil, &Error{Reason: ReasonSyntax, Detail: output.Clean(err.Error())}
+		return nil, &Error{Reason: ReasonSyntax, Detail: output.Line(err.Error())}
 	}
 	if !versionRE.MatchString(raw.Version) {
-		return nil, &Error{Reason: ReasonVersion, Detail: fmt.Sprintf("%q (supported: v0.0.*)", output.Clean(raw.Version))}
+		return nil, &Error{Reason: ReasonVersion, Detail: fmt.Sprintf("%q (supported: v0.0.*)", output.Line(raw.Version))}
 	}
 	l := &Lockfile{workflows: map[string]map[string]bool{}, deps: map[string]Entry{}}
 	for key, d := range raw.Dependencies {
 		m := commitRE.FindStringSubmatch(d.Commit)
 		if m == nil {
-			return nil, &Error{Reason: ReasonCommit, Detail: fmt.Sprintf("%s: %q", output.Clean(key), output.Clean(d.Commit))}
+			return nil, &Error{Reason: ReasonCommit, Detail: fmt.Sprintf("%s: %q", output.Line(key), output.Line(d.Commit))}
 		}
 		if d.Ref == "" {
-			return nil, &Error{Reason: ReasonRef, Detail: output.Clean(key)}
+			return nil, &Error{Reason: ReasonRef, Detail: output.Line(key)}
 		}
-		if output.Clean(d.Ref) != d.Ref {
-			return nil, &Error{Reason: ReasonControl, Detail: output.Clean(key)}
+		if output.HasUnsafe(d.Ref) {
+			return nil, &Error{Reason: ReasonControl, Detail: output.Line(key)}
 		}
 		for _, k := range append([]string{key}, d.Uses...) {
 			if err := checkKey(k); err != nil {
@@ -122,7 +122,7 @@ func Parse(data []byte) (*Lockfile, error) {
 // checkKey checks that k is a remote uses string.
 func checkKey(k string) error {
 	if u, err := uses.Parse(k); err != nil || u.Kind != uses.Remote {
-		return &Error{Reason: ReasonKey, Detail: output.Clean(k)}
+		return &Error{Reason: ReasonKey, Detail: output.Line(k)}
 	}
 	return nil
 }

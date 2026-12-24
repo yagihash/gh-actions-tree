@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "the dependency tree is too large: more than 1000000 jobs and dependencies, or more than 256 MB of text in them"
+requests: 5

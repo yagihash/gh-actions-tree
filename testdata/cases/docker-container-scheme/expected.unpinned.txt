@@ -1,0 +1,8 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    ├── job build
+    │   ├── ! docker://node:20  [tag]
+    │   ├── ! docker://ghcr.io/example/redis:7  [tag]
+    │   └── ! actions/checkout@v4  [tag]
+    └── job bare
+        └── ! actions/checkout@v4  [tag]

@@ -1,0 +1,5 @@
+name: m
+runs:
+  using: Composite
+  steps:
+    - uses: actions/checkout@v4

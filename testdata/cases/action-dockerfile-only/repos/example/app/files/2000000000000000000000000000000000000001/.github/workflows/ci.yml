@@ -1,0 +1,9 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/img@v1
+      - uses: example/img/sub@v1
+      - uses: ./tools/img

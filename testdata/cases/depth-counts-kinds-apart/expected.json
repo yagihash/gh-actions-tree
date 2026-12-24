@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "call",
+          "dependencies": [
+            {
+              "kind": "reusable_workflow",
+              "source": "job",
+              "uses": "example/flows/.github/workflows/w1.yml@v1",
+              "name": "example/flows/.github/workflows/w1.yml",
+              "ref": "v1",
+              "commit": "5000000000000000000000000000000000000001",
+              "pinned": false,
+              "pin": "tag",
+              "children": [],
+              "jobs": [
+                {
+                  "id": "next",
+                  "dependencies": [
+                    {
+                      "kind": "local_reusable_workflow",
+                      "source": "job",
+                      "uses": "./.github/workflows/w2.yml",
+                      "name": "./.github/workflows/w2.yml",
+                      "ref": "",
+                      "pinned": true,
+                      "pin": "local",
+                      "children": [],
+                      "jobs": [
+                        {
+                          "id": "next",
+                          "dependencies": [
+                            {
+                              "kind": "local_reusable_workflow",
+                              "source": "job",
+                              "uses": "./.github/workflows/w3.yml",
+                              "name": "./.github/workflows/w3.yml",
+                              "ref": "",
+                              "pinned": true,
+                              "pin": "local",
+                              "children": [],
+                              "jobs": [
+                                {
+                                  "id": "next",
+                                  "dependencies": [
+                                    {
+                                      "kind": "local_reusable_workflow",
+                                      "source": "job",
+                                      "uses": "./.github/workflows/w4.yml",
+                                      "name": "./.github/workflows/w4.yml",
+                                      "ref": "",
+                                      "pinned": true,
+                                      "pin": "local",
+                                      "children": [],
+                                      "jobs": [
+                                        {
+                                          "id": "next",
+                                          "dependencies": [
+                                            {
+                                              "kind": "local_reusable_workflow",
+                                              "source": "job",
+                                              "uses": "./.github/workflows/w5.yml",
+                                              "name": "./.github/workflows/w5.yml",
+                                              "ref": "",
+                                              "pinned": true,
+                                              "pin": "local",
+                                              "children": [],
+                                              "jobs": [
+                                                {
+                                                  "id": "next",
+                                                  "dependencies": [
+                                                    {
+                                                      "kind": "local_reusable_workflow",
+                                                      "source": "job",
+                                                      "uses": "./.github/workflows/w6.yml",
+                                                      "name": "./.github/workflows/w6.yml",
+                                                      "ref": "",
+                                                      "pinned": true,
+                                                      "pin": "local",
+                                                      "children": [],
+                                                      "jobs": [
+                                                        {
+                                                          "id": "build",
+                                                          "dependencies": [
+                                                            {
+                                                              "kind": "action",
+                                                              "source": "step",
+                                                              "uses": "example/flows/.github/actions/c1@v1",
+                                                              "name": "example/flows/.github/actions/c1",
+                                                              "ref": "v1",
+                                                              "commit": "5000000000000000000000000000000000000001",
+                                                              "pinned": false,
+                                                              "pin": "tag",
+                                                              "children": [
+                                                                {
+                                                                  "kind": "action",
+                                                                  "source": "step",
+                                                                  "uses": "example/flows/.github/actions/c2@v1",
+                                                                  "name": "example/flows/.github/actions/c2",
+                                                                  "ref": "v1",
+                                                                  "commit": "5000000000000000000000000000000000000001",
+                                                                  "pinned": false,
+                                                                  "pin": "tag",
+                                                                  "children": [
+                                                                    {
+                                                                      "kind": "action",
+                                                                      "source": "step",
+                                                                      "uses": "example/flows/.github/actions/c3@v1",
+                                                                      "name": "example/flows/.github/actions/c3",
+                                                                      "ref": "v1",
+                                                                      "commit": "5000000000000000000000000000000000000001",
+                                                                      "pinned": false,
+                                                                      "pin": "tag",
+                                                                      "children": [
+                                                                        {
+                                                                          "kind": "action",
+                                                                          "source": "step",
+                                                                          "uses": "example/flows/.github/actions/c4@v1",
+                                                                          "name": "example/flows/.github/actions/c4",
+                                                                          "ref": "v1",
+                                                                          "commit": "5000000000000000000000000000000000000001",
+                                                                          "pinned": false,
+                                                                          "pin": "tag",
+                                                                          "children": [
+                                                                            {
+                                                                              "kind": "action",
+                                                                              "source": "step",
+                                                                              "uses": "example/flows/.github/actions/c5@v1",
+                                                                              "name": "example/flows/.github/actions/c5",
+                                                                              "ref": "v1",
+                                                                              "commit": "5000000000000000000000000000000000000001",
+                                                                              "pinned": false,
+                                                                              "pin": "tag",
+                                                                              "children": [
+                                                                                {
+                                                                                  "kind": "action",
+                                                                                  "source": "step",
+                                                                                  "uses": "example/flows/.github/actions/c6@v1",
+                                                                                  "name": "example/flows/.github/actions/c6",
+                                                                                  "ref": "v1",
+                                                                                  "commit": "5000000000000000000000000000000000000001",
+                                                                                  "pinned": false,
+                                                                                  "pin": "tag",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "kind": "action",
+                                                                                      "source": "step",
+                                                                                      "uses": "actions/checkout@v4",
+                                                                                      "name": "actions/checkout",
+                                                                                      "ref": "v4",
+                                                                                      "commit": "1000000000000000000000000000000000000001",
+                                                                                      "pinned": false,
+                                                                                      "pin": "tag",
+                                                                                      "children": []
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

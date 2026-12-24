@@ -1,0 +1,5 @@
+args: [--json, --repo, example/app]
+expect: error
+stderr_contains:
+  - "cannot follow 1 dependencies:\n  .github/workflows/ci.yml, job a ::error::forged   .github/workflows/ci.yml, job b, step 1: example/app@${{ github.sha }} # ## [warning]w: invalid uses"
+requests: 5

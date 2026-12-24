@@ -1,0 +1,10 @@
+name: CI
+on: push
+jobs:
+  "build ##[error]x":
+    runs-on: ubuntu-latest
+    container: node:20 # ##[group]g
+    steps:
+      - uses: actions/checkout@1000000000000000000000000000000000000001 # ##[add-mask]s3cret
+      - uses: docker://alpine:3.19 # ::warning::w
+      - uses: ./tools/###[a]

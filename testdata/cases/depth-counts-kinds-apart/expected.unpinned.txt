@@ -1,0 +1,22 @@
+example/app @ main (2000000)
+└── .github/workflows/ci.yml
+    └── job call
+        └── ! example/flows/.github/workflows/w1.yml@v1  [tag]
+            └── job next
+                └── ./.github/workflows/w2.yml  [local]
+                    └── job next
+                        └── ./.github/workflows/w3.yml  [local]
+                            └── job next
+                                └── ./.github/workflows/w4.yml  [local]
+                                    └── job next
+                                        └── ./.github/workflows/w5.yml  [local]
+                                            └── job next
+                                                └── ./.github/workflows/w6.yml  [local]
+                                                    └── job build
+                                                        └── ! example/flows/.github/actions/c1@v1  [tag]
+                                                            └── ! example/flows/.github/actions/c2@v1  [tag]
+                                                                └── ! example/flows/.github/actions/c3@v1  [tag]
+                                                                    └── ! example/flows/.github/actions/c4@v1  [tag]
+                                                                        └── ! example/flows/.github/actions/c5@v1  [tag]
+                                                                            └── ! example/flows/.github/actions/c6@v1  [tag]
+                                                                                └── ! actions/checkout@v4  [tag]

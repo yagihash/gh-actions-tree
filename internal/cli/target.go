@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/http"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/yagihash/gh-actions-tree/internal/apierr"
 	"github.com/yagihash/gh-actions-tree/internal/gate"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/refs"
@@ -28,8 +29,12 @@ var sha40 = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // errNotFound means GitHub answered 404 (or 422 for a commit it does not know).
 var errNotFound = errors.New("not found")
 
+// requestTimeout is how long one request may take, the reading of its answer included.
+// Without it a connection that stays open and sends nothing would hold the run for ever.
+var requestTimeout = 30 * time.Second
+
 func newClient(env Env, host string) (*api.RESTClient, error) {
-	opts := api.ClientOptions{Host: host}
+	opts := api.ClientOptions{Host: host, Timeout: requestTimeout}
 	if env.Transport != nil {
 		opts.Transport = env.Transport
 		opts.AuthToken = "dummy-token"
@@ -41,14 +46,13 @@ func newClient(env Env, host string) (*api.RESTClient, error) {
 // reported as not being a problem of the dependencies.
 func get(c gate.Getter, path string, out any) error {
 	err := c.Get(path, out)
-	var he *api.HTTPError
 	switch {
 	case err == nil:
 		return nil
-	case errors.As(err, &he) && (he.StatusCode == http.StatusNotFound || he.StatusCode == http.StatusUnprocessableEntity):
+	case apierr.Missing(err):
 		return errNotFound
 	default:
-		return output.CleanError(fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err))
+		return apierr.Wrap(err)
 	}
 }
 
@@ -103,6 +107,9 @@ func resolveTarget(c gate.Getter, dir string, r repository.Repository, explicitR
 	}
 	sha, err := commitOf(c, name, ref)
 	if errors.Is(err, errNotFound) {
+		if err := checkReadable(c, name); err != nil {
+			return Target{}, err
+		}
 		return Target{}, fmt.Errorf("%s: ref %q not found", name, ref)
 	}
 	if err != nil {
@@ -113,22 +120,39 @@ func resolveTarget(c gate.Getter, dir string, r repository.Repository, explicitR
 
 func repoErr(name string, err error) error {
 	if errors.Is(err, errNotFound) {
-		return fmt.Errorf("repository %s not found", name)
+		return fmt.Errorf("repository %s not found (it does not exist, or the token cannot read it)", name)
 	}
 	return err
+}
+
+// checkReadable asks for the repository itself. It is called when GitHub did not find a
+// commit: GitHub answers the same for a repository that is not there or that the token
+// cannot read, and then the commit is not what is wrong.
+func checkReadable(c gate.Getter, name string) error {
+	var info struct{}
+	if err := get(c, "repos/"+name, &info); err != nil {
+		return repoErr(name, err)
+	}
+	return nil
 }
 
 // localHead reads HEAD of the git repository in dir. It is the only local read.
 func localHead(c gate.Getter, dir, name string) (Target, error) {
 	sha, err := git(dir, "rev-parse", "HEAD")
-	if err != nil || !sha40.MatchString(sha) {
-		return Target{}, fmt.Errorf("cannot read the local HEAD (is %s a git repository?): %v", dir, err)
+	if err != nil {
+		return Target{}, fmt.Errorf("cannot read the local HEAD (is %s a git repository with a commit?): %v", dir, err)
+	}
+	if !sha40.MatchString(sha) {
+		return Target{}, fmt.Errorf("cannot use the local HEAD %q: it is not a 40-character commit SHA; pass --repo or --ref", sha)
 	}
 	ref, err := git(dir, "symbolic-ref", "--short", "-q", "HEAD")
 	if err != nil || ref == "" || output.HasUnsafe(ref) {
 		ref = sha // detached
 	}
 	if _, err := commitOf(c, name, sha); errors.Is(err, errNotFound) {
+		if err := checkReadable(c, name); err != nil {
+			return Target{}, err
+		}
 		return Target{}, fmt.Errorf("commit %s is not on GitHub; push it or pass --ref", sha)
 	} else if err != nil {
 		return Target{}, err

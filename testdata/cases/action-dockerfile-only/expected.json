@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "repository": "example/app",
+  "ref": "main",
+  "commit": "2000000000000000000000000000000000000001",
+  "workflows": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        {
+          "id": "build",
+          "dependencies": [
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/img@v1",
+              "name": "example/img",
+              "ref": "v1",
+              "commit": "3000000000000000000000000000000000000005",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "action",
+              "source": "step",
+              "uses": "example/img/sub@v1",
+              "name": "example/img/sub",
+              "ref": "v1",
+              "commit": "3000000000000000000000000000000000000005",
+              "pinned": false,
+              "pin": "tag",
+              "children": []
+            },
+            {
+              "kind": "local_action",
+              "source": "step",
+              "uses": "./tools/img",
+              "name": "./tools/img",
+              "ref": "",
+              "pinned": true,
+              "pin": "local",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

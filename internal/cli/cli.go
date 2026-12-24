@@ -47,6 +47,10 @@ const (
 
 // Run runs the command and returns the exit code.
 func Run(args []string, env Env) int {
+	// Nothing printed for people to read may be a workflow command of GitHub Actions, in
+	// whose steps the tool also runs. The JSON is the one output that is not text for
+	// people; its encoder sees to the same.
+	env.Stderr = output.BreakCommands(env.Stderr)
 	fs := flag.NewFlagSet("gh actions-tree", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	var (
@@ -88,7 +92,7 @@ func Run(args []string, env Env) int {
 	defer watchInterrupt(env, &line)()
 	repo, explicitRepo, err := resolveRepo(env, *repoFlag)
 	if err != nil {
-		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", output.Clean(err.Error()))
+		fmt.Fprintln(env.Stderr, "cannot tell which repository to read:", output.Line(err.Error()))
 		return exitUsage
 	}
 	if env.Progress {
@@ -127,15 +131,19 @@ func Run(args []string, env Env) int {
 			doc = tree.Prune(doc)
 			opts.Empty = tree.NoUnpinnedWorkflows
 		}
-		if err := tree.Render(env.Stdout, doc, opts); err != nil {
+		if err := tree.Render(output.BreakCommands(env.Stdout), doc, opts); err != nil {
 			fmt.Fprintln(env.Stderr, err)
 			return exitFailure
 		}
-		return exitOK
-	}
-	if err := output.Encode(env.Stdout, doc); err != nil {
+	} else if err := output.Encode(env.Stdout, doc); err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
+	}
+	if len(res.Notes) > 0 {
+		fmt.Fprintf(env.Stderr, "not checked: %d local actions are not in the commit (a step may put them there when the workflow runs):\n", len(res.Notes))
+		for _, n := range res.Notes {
+			fmt.Fprintln(env.Stderr, "  "+n)
+		}
 	}
 	return exitOK
 }

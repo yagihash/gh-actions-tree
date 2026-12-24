@@ -1,21 +1,40 @@
 // Package progress shows a spinner and counts on stderr while the tool waits for
 // GitHub. The line is redrawn in place and erased completely before anything else
 // is written.
+//
+// The line is drawn with a carriage return and spaces alone, without an escape sequence:
+// a frame starts at the first column and is followed by the spaces that cover what is
+// left of the frame before it. So a terminal that does not read escape sequences (an
+// older Windows console, when only the standard output is redirected) shows no stray
+// characters.
 package progress
 
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // Interval is how often the line is redrawn.
 const Interval = 100 * time.Millisecond
 
-// erase moves to the start of the line and clears it.
-const erase = "\r\x1b[K"
+// cells is how many columns s takes on a terminal at most. A character outside ASCII
+// counts for two: some terminals draw the ones of the line (the spinner, the ellipsis)
+// that wide, and a space too many is not seen where a character left behind would be.
+func cells(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r >= utf8.RuneSelf {
+			n++
+		}
+	}
+	return n
+}
 
 var (
 	frames      = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -46,7 +65,7 @@ type Spinner struct {
 	ascii   bool
 	start   time.Time
 	frame   int
-	drawn   bool
+	width   int // the columns the line on the screen takes at most; 0 when there is none
 	stopped bool
 	quit    chan struct{}
 	done    chan struct{}
@@ -87,9 +106,11 @@ func (s *Spinner) draw() {
 	if s.ascii {
 		fs, dots = asciiFrames, "..."
 	}
-	fmt.Fprintf(s.w, "%s%s Reading dependencies%s %d %s, %ds", erase, fs[s.frame%len(fs)], dots, n, unit, secs)
+	line := fmt.Sprintf("%s Reading dependencies%s %d %s, %ds", fs[s.frame%len(fs)], dots, n, unit, secs)
+	width := cells(line)
+	fmt.Fprintf(s.w, "\r%s%s", line, strings.Repeat(" ", max(s.width-width, 0)))
 	s.frame++
-	s.drawn = true
+	s.width = width
 }
 
 // Stop erases the line and ends the redrawing. When it returns, the spinner writes
@@ -101,8 +122,9 @@ func (s *Spinner) Stop() {
 		return
 	}
 	s.stopped = true
-	if s.drawn {
-		io.WriteString(s.w, erase)
+	if s.width > 0 {
+		// Spaces over the whole line, and back to its start for what is written next.
+		io.WriteString(s.w, "\r"+strings.Repeat(" ", s.width)+"\r")
 	}
 	s.mu.Unlock()
 	close(s.quit)

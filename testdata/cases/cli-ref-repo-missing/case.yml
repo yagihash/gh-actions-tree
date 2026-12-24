@@ -1,0 +1,6 @@
+args: [--json, --ref, main]
+repo: example/ghost
+expect: error
+stderr_contains:
+  - "repository example/ghost not found (it does not exist, or the token cannot read it)"
+requests: 2

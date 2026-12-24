@@ -1,0 +1,4 @@
+on: workflow_call
+jobs:
+  next:
+    uses: ./.github/workflows/w5.yml

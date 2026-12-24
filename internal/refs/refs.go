@@ -5,14 +5,12 @@
 package refs
 
 import (
-	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 
-	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/yagihash/gh-actions-tree/internal/apierr"
 	"github.com/yagihash/gh-actions-tree/internal/fetch"
 	"github.com/yagihash/gh-actions-tree/internal/output"
 	"github.com/yagihash/gh-actions-tree/internal/uses"
@@ -52,6 +50,9 @@ const (
 	ReasonAmbiguous Reason = "is both a tag and a branch (GitHub Actions refuses such a ref when the repository has an actions.lock)"
 	ReasonBadName   Reason = "is not a valid ref name"
 	ReasonNotCommit Reason = "does not point to a commit"
+	// ReasonUnavailable is for a repository that GitHub does not serve at all (it is
+	// blocked, or empty). Detail holds GitHub's words.
+	ReasonUnavailable Reason = "cannot be looked up: GitHub does not serve the repository"
 )
 
 // Error is the typed error of a ref that cannot be followed. Other failures of the
@@ -60,9 +61,13 @@ const (
 type Error struct {
 	Repo, Ref string
 	Reason    Reason
+	Detail    string // more about the reason, or ""
 }
 
 func (e *Error) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("%s: ref %q %s (%s)", e.Repo, e.Ref, e.Reason, e.Detail)
+	}
 	return fmt.Sprintf("%s: ref %q %s", e.Repo, e.Ref, e.Reason)
 }
 
@@ -101,9 +106,9 @@ func (r *Resolver) Resolve(repo, name string, qual uses.RefKind, strict bool) (R
 		return Resolved{}, fmt.Errorf("refs: %s@%s is a commit SHA and is not looked up", repo, name)
 	}
 	if !ValidName(name) {
-		return Resolved{}, &Error{repo, output.Clean(name), ReasonBadName}
+		return Resolved{}, &Error{Repo: repo, Ref: output.Line(name), Reason: ReasonBadName}
 	}
-	miss := &Error{repo, name, ReasonMissing}
+	miss := &Error{Repo: repo, Ref: name, Reason: ReasonMissing}
 	switch qual {
 	case uses.RefTag:
 		c, err := r.lookup(key{repo, Tag, name})
@@ -124,7 +129,7 @@ func (r *Resolver) Resolve(repo, name string, qual uses.RefKind, strict bool) (R
 	case err != nil:
 		return Resolved{}, err
 	case tag != "" && head != "":
-		return Resolved{}, &Error{repo, name, ReasonAmbiguous}
+		return Resolved{}, &Error{Repo: repo, Ref: name, Reason: ReasonAmbiguous}
 	case tag != "":
 		return Resolved{Tag, tag}, nil
 	}
@@ -165,7 +170,7 @@ func (r *Resolver) fetch(k key) (string, error) {
 	var ref struct {
 		Object object `json:"object"`
 	}
-	ok, err := r.get(fmt.Sprintf("repos/%s/git/ref/%s/%s", k.repo, dir, Escape(k.name)), &ref)
+	ok, err := r.get(k, fmt.Sprintf("repos/%s/git/ref/%s/%s", k.repo, dir, Escape(k.name)), &ref)
 	if err != nil || !ok {
 		return "", err
 	}
@@ -177,37 +182,40 @@ func (r *Resolver) fetch(k key) (string, error) {
 		if !sha40.MatchString(obj.SHA) {
 			break
 		}
-		ok, err := r.get(fmt.Sprintf("repos/%s/git/tags/%s", k.repo, obj.SHA), &t)
+		ok, err := r.get(k, fmt.Sprintf("repos/%s/git/tags/%s", k.repo, obj.SHA), &t)
 		if err != nil {
 			return "", err
 		}
 		if !ok {
-			return "", &Error{k.repo, k.name, ReasonNotCommit}
+			return "", &Error{Repo: k.repo, Ref: k.name, Reason: ReasonNotCommit}
 		}
 		obj = t.Object
 	}
 	if obj.Type != "commit" || !sha40.MatchString(obj.SHA) {
-		return "", &Error{k.repo, k.name, ReasonNotCommit}
+		return "", &Error{Repo: k.repo, Ref: k.name, Reason: ReasonNotCommit}
 	}
 	return obj.SHA, nil
 }
 
-// get reports a 404 (or 422) as ok=false; any other failure is not about the ref.
-func (r *Resolver) get(path string, out any) (bool, error) {
+// get reports a 404 (or 422) as ok=false. A repository that GitHub does not serve is an
+// *Error about the ref k. Any other failure is not about the ref, and is returned as it is.
+func (r *Resolver) get(k key, path string, out any) (bool, error) {
 	err := r.c.Get(path, out)
-	var he *api.HTTPError
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.As(err, &he) && (he.StatusCode == http.StatusNotFound || he.StatusCode == http.StatusUnprocessableEntity):
+	case apierr.Missing(err):
 		return false, nil
 	}
-	return false, fmt.Errorf("GitHub API error (not a problem of the dependencies): %w", err)
+	if why, ok := apierr.Unavailable(err); ok {
+		return false, &Error{Repo: k.repo, Ref: k.name, Reason: ReasonUnavailable, Detail: why}
+	}
+	return false, err
 }
 
 // ValidName rejects what cannot be a ref name before it goes into a URL.
 func ValidName(n string) bool {
-	if n == "" || output.Clean(n) != n {
+	if n == "" || output.HasUnsafe(n) {
 		return false
 	}
 	for _, seg := range strings.Split(n, "/") {
