@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -263,21 +264,50 @@ func TestDirectoryWithoutAnActionFileIsAProblem(t *testing.T) {
 		"nothing":                   {},
 		"Dockerfile is a directory": {"act/Dockerfile": []map[string]string{{"type": "file", "path": "act/Dockerfile/x"}}},
 	} {
-		f := oneWorkflow("jobs:\n  j:\n    steps:\n      - uses: ./act\n")
+		// $/ is the repository at the commit, which no step can change.
+		f := oneWorkflow("jobs:\n  j:\n    steps:\n      - uses: $/act\n")
 		for k, v := range extra {
 			f[k] = v
 		}
 		res := walkOf(f)
-		want := ".github/workflows/a.yml, job j, step 1: ./act: no action.yml, action.yaml or Dockerfile in o/r@" + strings.Repeat("a", 40) + "/act"
-		if res.Err != nil || len(res.Problems) != 1 || res.Problems[0] != want {
-			t.Errorf("%s: err = %v, problems = %q\nwant %q", name, res.Err, res.Problems, want)
+		want := ".github/workflows/a.yml, job j, step 1: $/act: no action.yml, action.yaml or Dockerfile in o/r@" + strings.Repeat("a", 40) + "/act"
+		if res.Err != nil || len(res.Problems) != 1 || res.Problems[0] != want || len(res.Notes) != 0 {
+			t.Errorf("%s: err = %v, problems = %q, notes = %q\nwant %q", name, res.Err, res.Problems, res.Notes, want)
 		}
 	}
 	// A failure of the API while the Dockerfile is looked for is not "no action file".
 	f := oneWorkflow("jobs:\n  j:\n    steps:\n      - uses: ./act\n")
 	f["act/Dockerfile"] = &api.HTTPError{StatusCode: http.StatusBadGateway}
-	if res := walkOf(f); res.Err == nil || len(res.Problems) != 0 {
-		t.Errorf("err = %v, problems = %q; want only the API error", res.Err, res.Problems)
+	if res := walkOf(f); res.Err == nil || len(res.Problems) != 0 || len(res.Notes) != 0 {
+		t.Errorf("err = %v, problems = %q, notes = %q; want only the API error", res.Err, res.Problems, res.Notes)
+	}
+}
+
+// ./ is the workspace, where a step can put an action that the commit does not have. Such
+// an action is kept as not pinned, and noted. One that is there and broken is a problem.
+func TestWorkspaceActionThatIsNotInTheCommitIsNoted(t *testing.T) {
+	f := oneWorkflow("jobs:\n  j:\n    steps:\n      - uses: ./here\n      - uses: ./made\n")
+	f["here/action.yml"] = text("runs:\n  using: composite\n  steps:\n    - uses: ./made/too\n")
+	res := walkOf(f)
+	ds := deps(t, res)
+	if len(res.Problems) != 0 || len(ds) != 2 || len(ds[0].Children) != 1 {
+		t.Fatalf("problems = %q, dependencies = %+v", res.Problems, ds)
+	}
+	if ds[0].Pin != output.PinLocal || ds[0].Children[0].Pin != output.PinNone || ds[1].Pin != output.PinNone {
+		t.Errorf("dependencies = %+v", ds)
+	}
+	in := " no action.yml, action.yaml or Dockerfile in o/r@" + strings.Repeat("a", 40)
+	want := []string{
+		".github/workflows/a.yml, job j, step 1 -> ./here step 1: ./made/too:" + in + "/made/too",
+		".github/workflows/a.yml, job j, step 2: ./made:" + in + "/made",
+	}
+	if !slices.Equal(res.Notes, want) {
+		t.Errorf("notes = %q\nwant %q", res.Notes, want)
+	}
+
+	f["made/action.yml"] = text("name: x\n")
+	if res := walkOf(f); len(res.Problems) != 1 || len(res.Notes) != 1 {
+		t.Errorf("a broken action: problems = %q, notes = %q", res.Problems, res.Notes)
 	}
 }
 

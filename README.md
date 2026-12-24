@@ -58,7 +58,7 @@ The commit is resolved once and every file is then read at that commit, so a mov
 
 ### Exit status
 
-- `0`: the tree or the JSON was printed.
+- `0`: the tree or the JSON was printed. Local actions that could not be checked are listed on stderr (see "Pin detection").
 - `1`: a dependency could not be followed, the API failed, or the tree is too large. Nothing is printed on stdout.
 - `2`: a usage error.
 
@@ -84,7 +84,9 @@ A dependency counts as pinned (`"pinned": true`) when its `pin` is one of:
 | `local` | `./path` or `$/path`: the code of the same repository |
 | `tag` | a tag (not pinned) |
 | `branch` | a branch (not pinned) |
-| `none` | a Docker image with neither tag nor digest, or one that cannot be resolved (an expression) |
+| `none` | a Docker image with neither tag nor digest, or one that cannot be resolved (an expression); or a `./path` action that is not in the commit (not pinned) |
+
+A step's `./path` is a directory of the workspace, and an earlier step can put an action there that is not in the commit: a checkout of another repository with `path:`, a submodule, a build. What it holds is not known, so it is shown as `none`, without children, and listed on stderr as not checked. A mistake in the path looks the same. A `$/path` action or a local reusable workflow that is not in the commit cannot be followed, and the exit status is 1.
 
 `actions.lock` is the [workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles) made by `gh actions-lock`. It is read from the repository being inspected; a dependency is `lockfile`-pinned only when the workflow lists it. A name that is both a tag and a branch is an error when a lockfile exists, because GitHub Actions refuses it.
 

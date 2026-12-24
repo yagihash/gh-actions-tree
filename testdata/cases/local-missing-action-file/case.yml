@@ -1,5 +1,6 @@
 args: [--json, --repo, example/app]
-expect: error
+expect: json
 stderr_contains:
-  - "./.github/actions/nope"
+  - "not checked: 1 local actions are not in the commit"
+  - ".github/workflows/ci.yml, job build, step 1: ./.github/actions/nope: no action.yml, action.yaml or Dockerfile in example/app@2000000000000000000000000000000000000001/.github/actions/nope"
 requests: 9

@@ -135,11 +135,15 @@ func Run(args []string, env Env) int {
 			fmt.Fprintln(env.Stderr, err)
 			return exitFailure
 		}
-		return exitOK
-	}
-	if err := output.Encode(env.Stdout, doc); err != nil {
+	} else if err := output.Encode(env.Stdout, doc); err != nil {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailure
+	}
+	if len(res.Notes) > 0 {
+		fmt.Fprintf(env.Stderr, "not checked: %d local actions are not in the commit (a step may put them there when the workflow runs):\n", len(res.Notes))
+		for _, n := range res.Notes {
+			fmt.Fprintln(env.Stderr, "  "+n)
+		}
 	}
 	return exitOK
 }

@@ -60,6 +60,7 @@ func (p problem) String() string {
 // sequential walk would give them, and the first failure of the GitHub API in that order.
 type report struct {
 	probs []problem
+	notes []problem // what could not be checked, and does not fail the run
 	err   error
 }
 
@@ -68,6 +69,14 @@ func (r *report) problem(where *place, format string, args ...any) {
 		_ = fmt.Sprintf(format, args...) // tells go vet that this is a printf-like function
 	}
 	r.probs = append(r.probs, problem{where: where, format: format, args: args})
+}
+
+// note reports a dependency that is kept, though what it uses is not known.
+func (r *report) note(where *place, format string, args ...any) {
+	if false {
+		_ = fmt.Sprintf(format, args...) // tells go vet that this is a printf-like function
+	}
+	r.notes = append(r.notes, problem{where: where, format: format, args: args})
 }
 
 func (r *report) onceProblem(once string, where *place, format string, args ...any) {
@@ -89,17 +98,18 @@ func (r *report) merge(c *report) {
 		return
 	}
 	r.probs = append(r.probs, c.probs...)
+	r.notes = append(r.notes, c.notes...)
 	if c.err != nil {
 		r.err = c.err
 	}
 }
 
-// problems returns the problem texts, keeping the first of each once key. It is false when
-// they are more than limit bytes together.
-func (r *report) problems(limit int64) ([]string, bool) {
+// texts returns the texts of ps, keeping the first of each once key. It is false when they
+// are more than limit bytes together.
+func texts(ps []problem, limit int64) ([]string, bool) {
 	seen := map[string]bool{}
 	var out []string
-	for _, p := range r.probs {
+	for _, p := range ps {
 		if p.once != "" {
 			if seen[p.once] {
 				continue

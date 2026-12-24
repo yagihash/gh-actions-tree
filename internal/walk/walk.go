@@ -51,6 +51,9 @@ type Result struct {
 	Document output.Document
 	// Problems are the dependencies that cannot be followed, each with its location.
 	Problems []string
+	// Notes are the local actions that are not in the commit, each with its location. They
+	// are in the Document as not pinned, and what they use is not known.
+	Notes []string
 	// Err is a failure that is not a problem of the dependencies: a failure of the GitHub
 	// API, or ErrTooLarge. When it is set, the rest of the result is incomplete.
 	Err error
@@ -147,10 +150,11 @@ func (w *Walker) Walk(repo, ref, commit string) Result {
 	}
 	// Over maxNodes the walk ended early, so what it found is only a part of the truth.
 	if w.nodes.Load() <= w.maxNodes {
-		problems, ok := rep.problems(w.maxText)
+		problems, ok := texts(rep.probs, w.maxText)
+		notes, okNotes := texts(rep.notes, w.maxText)
 		// Without a problem, the document is what gets printed.
-		if ok && (rep.err != nil || len(problems) > 0 || doc.TextSize() <= w.maxText) {
-			return Result{Document: doc, Problems: problems, Err: rep.err}
+		if ok && okNotes && (rep.err != nil || len(problems) > 0 || doc.TextSize() <= w.maxText) {
+			return Result{Document: doc, Problems: problems, Notes: notes, Err: rep.err}
 		}
 	}
 	doc.Workflows = []output.Workflow{}
@@ -337,7 +341,19 @@ func (w *Walker) use(rep *report, where *place, sc scope, u *workflow.Use, src o
 		if u.Uses.Root == uses.Workspace && sc.remote {
 			return dep, true // the caller's workspace
 		}
-		dep.Children = w.follow(rep, where, sc, sc.repo, sc.commit, u.Uses.Path, u.Written)
+		children, there := w.follow(rep, where, sc, sc.repo, sc.commit, u.Uses.Path, u.Written)
+		dep.Children = children
+		if !there {
+			if u.Uses.Root != uses.Workspace {
+				noAction(rep.problem, where, sc.repo, sc.commit, u)
+				return output.Dependency{}, false
+			}
+			// ./ is the workspace, and an earlier step can put an action there that the
+			// commit does not have (a checkout of another repository, a build). Nothing
+			// says what it is, so it is not pinned.
+			noAction(rep.note, where, sc.repo, sc.commit, u)
+			dep.Pin = output.PinNone
+		}
 		return dep, true
 	}
 	r := u.Uses
@@ -357,7 +373,12 @@ func (w *Walker) use(rep *report, where *place, sc scope, u *workflow.Use, src o
 	if sc.lock.File == nil {
 		child.lock = pin.Lock{}
 	}
-	dep.Children = w.follow(rep, where, child, child.repo, d.Commit, r.Path, u.Written)
+	children, there := w.follow(rep, where, child, child.repo, d.Commit, r.Path, u.Written)
+	if !there {
+		noAction(rep.problem, where, child.repo, d.Commit, u)
+		return output.Dependency{}, false
+	}
+	dep.Children = children
 	return dep, true
 }
 
@@ -373,8 +394,16 @@ func (w *Walker) refFailed(rep *report, where *place, u *workflow.Use, err error
 	rep.fail(err)
 }
 
-// follow reads the action in dir of repo at commit and returns what it uses.
-func (w *Walker) follow(rep *report, where *place, sc scope, repo, commit, dir, written string) []output.Dependency {
+// noAction tells through say (the problem or the note of a report) that the directory that
+// u names has no action.
+func noAction(say func(*place, string, ...any), where *place, repo, commit string, u *workflow.Use) {
+	say(where, "%s: no action.yml, action.yaml or Dockerfile in %s", u.Written, strings.TrimPrefix(path.Join(repo+"@"+commit, u.Uses.Path), "/"))
+}
+
+// follow reads the action in dir of repo at commit and returns what it uses. there is
+// false when dir has no action, which the caller reports; whatever else is wrong is
+// reported here.
+func (w *Walker) follow(rep *report, where *place, sc scope, repo, commit, dir, written string) (children []output.Dependency, there bool) {
 	var act parsed[*workflow.Action]
 	var p string
 	for _, name := range []string{"action.yml", "action.yaml"} {
@@ -386,47 +415,46 @@ func (w *Walker) follow(rep *report, where *place, sc scope, repo, commit, dir, 
 	switch act.state {
 	case fileFound:
 	case fileFailed:
-		return nil // the failure is reported; "no action.yml" would be wrong
+		return nil, true // the failure is reported; "no action.yml" would be wrong
 	case fileMissing:
-		w.dockerfileAction(rep, where, sc, repo, commit, dir, written)
-		return nil
+		return nil, w.dockerfileAction(rep, where, sc, repo, commit, dir, written)
 	default:
 		rep.problem(where, "%s: %s is %s", written, p, act.why())
-		return nil
+		return nil, true
 	}
 	sc, ok := w.enter(rep, where, sc, fileKey{strings.ToLower(repo), commit, p}, written, false)
 	if !ok {
-		return nil
+		return nil, true
 	}
 	if act.parseErr != nil {
 		rep.problem(where, "%s: %s: %v", written, p, act.parseErr)
-		return nil
+		return nil, true
 	}
 	a := act.val
 	switch a.Using {
 	case workflow.UsingComposite:
 		if !w.spend(len(a.Steps)) {
-			return nil
+			return nil, true
 		}
 		inside := where.in(" -> ", written)
 		return found(fanOut(w.pool, rep, len(a.Steps), func(i int, rep *report) node {
 			s := a.Steps[i]
 			return nodeOf(w.use(rep, inside.in(" step ", strconv.Itoa(s.Number)), sc, s.Uses, output.SourceStep))
-		}))
+		})), true
 	case workflow.UsingDocker:
 		if a.Image != nil && w.spend(1) {
 			if d, ok := w.image(rep, where.in(" -> ", written), a.Image, output.SourceRunsImage); ok {
-				return []output.Dependency{d}
+				return []output.Dependency{d}, true
 			}
 		}
 	}
-	return nil
+	return nil, true
 }
 
 // dockerfileAction handles a directory that has no action.yml and no action.yaml. GitHub
 // then takes a Dockerfile in it (or a dockerfile) as a docker action; it has nothing the
-// walk can follow. A directory without one is not an action, and is reported.
-func (w *Walker) dockerfileAction(rep *report, where *place, sc scope, repo, commit, dir, written string) {
+// walk can follow. It is false for a directory without one, which is not an action.
+func (w *Walker) dockerfileAction(rep *report, where *place, sc scope, repo, commit, dir, written string) bool {
 	for _, name := range []string{"Dockerfile", "dockerfile"} {
 		p := path.Join(dir, name)
 		k := fileKey{strings.ToLower(repo), commit, p}
@@ -437,16 +465,16 @@ func (w *Walker) dockerfileAction(rep *report, where *place, sc scope, repo, com
 		switch f.state {
 		case fileFound, fileTooLarge:
 			w.enter(rep, where, sc, k, written, false) // it counts for the depth like any action
-			return
+			return true
 		case fileFailed:
 			rep.fail(f.apiErr)
-			return
+			return true
 		case fileUnavailable:
 			rep.problem(where, "%s: %s is %s", written, p, f.why())
-			return
+			return true
 		}
 	}
-	rep.problem(where, "%s: no action.yml, action.yaml or Dockerfile in %s", written, strings.TrimPrefix(path.Join(repo+"@"+commit, dir), "/"))
+	return false
 }
 
 // image turns an image reference into a dependency node.
