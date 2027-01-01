@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.4.1](https://github.com/yagihash/gh-actions-tree/compare/v0.4.0...v0.4.1) - 2027-01-01
+
+### Dependencies
+- chore(deps): update songmu/tagpr action to v1.22.1 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/52
+- chore(deps): update yagihash/actions action to v0.4.2 by @renovate[bot] in https://github.com/yagihash/gh-actions-tree/pull/55
+
 ## [v0.4.0](https://github.com/yagihash/gh-actions-tree/compare/v0.3.2...v0.4.0) - 2026-12-24
 
 ### Bug Fixes
